@@ -418,7 +418,7 @@ Test cases (fixtures are written to a `tempfile::tempdir()` by the test itself; 
 
 ### `detect_frame`
 
-The owner's scans come in two shapes, and both must work (the real scans are in `samples/`, see Task 12):
+The owner's scans come in two shapes, and both must work (the real scans are in `/Users/jonmoses/film-negative-guide/samples`, see Task 12):
 - Medium format in a masking holder: a dark holder, then a thin bright strip of unexposed film base, then the picture, which is darker than the base. Bright pegs of the holder show at the scan's edge.
 - 35mm strip in an open holder: a lighter holder, bare backlight (blown to white) above and below a tilted film strip, the strip's two rows of sprocket holes also blown to white, and the picture between the hole rows. The film base can be as dark as the picture.
 
@@ -861,9 +861,9 @@ Test cases (`tests/pipeline.rs`, each with a temporary settings path and library
 **Interfaces:**
 - Produces: `samples_detect_and_convert`
 - Consumes: `fng batch`, `detect_frame`
-**Test:** `FNG_SAMPLES="$PWD/samples" cargo test -p fng-cli --test samples -- --ignored --nocapture`
+**Test:** `FNG_SAMPLES="/Users/jonmoses/film-negative-guide/samples" cargo test -p fng-cli --test samples -- --ignored --nocapture`
 
-The owner's real negatives are in `samples/` at the repository root (git-ignored; read only): 36 Fujifilm RAF scans, the roll named in each file name. `lomography92` (11 files) and `kodakGold200` (11 files) are medium-format frames in a masking holder; `lomography92` is the best-exposed roll. `MegaExpiredFilm` (14 files) is a badly fogged 35mm strip with bare backlight and sprocket holes in view, which the owner labeled hard.
+The owner's real negatives are in `/Users/jonmoses/film-negative-guide/samples` (outside this worktree and outside git; read only, never write there): 36 Fujifilm RAF scans, the roll named in each file name. `lomography92` (11 files) and `kodakGold200` (11 files) are medium-format frames in a masking holder; `lomography92` is the best-exposed roll. `MegaExpiredFilm` (14 files) is a badly fogged 35mm strip with bare backlight and sprocket holes in view, which the owner labeled hard.
 
 `samples.rs`: one `#[ignore]` test `samples_detect_and_convert` that reads the folder from env `FNG_SAMPLES` (the test fails with the message `set FNG_SAMPLES` when unset), runs `fng batch <FNG_SAMPLES> target/fng-samples` and asserts: exit code 0; no line contains `error`; a converted `.jpg` and a `.detect.jpg` exist for every `.RAF`; `contact.jpg` exists. For the files whose names contain `lomography92` or `kodakGold200`: at least 80% report `auto`, and for every `auto` one the detected quadrilateral covers between 30% and 95% of the scan area (computed by calling `detect_frame` on the decoded proxy in the test). For the `MegaExpiredFilm` files: no bare-light pixel (as defined in Task 3) lies inside the detected quadrilateral for at least 80% of them; their status is not asserted. The test prints the `auto` count for each of the three rolls.
 
@@ -874,6 +874,6 @@ Then confirm the whole product builds and its tests pass: `cargo test --workspac
 `README.md`: what FNG is in two sentences; prerequisites (`brew install libraw`, Rust, Node, pnpm); how to run (`pnpm -C app tauri dev`), test (the Suite line) and run the sample check (this task's Test line); the library layout from Interfaces; the tuning panel shortcut (Cmd+Shift+T) and the three clip rules in one line each; any constants changed in this task.
 
 Test cases:
-- `samples_detect_and_convert` passes with `FNG_SAMPLES` set to `samples/`.
+- `samples_detect_and_convert` passes with `FNG_SAMPLES` set to `/Users/jonmoses/film-negative-guide/samples`.
 - `cargo test --workspace` and `pnpm -C app test` pass.
 - `pnpm -C app tauri build --debug` exits 0.
