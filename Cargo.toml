@@ -1,0 +1,3 @@
+[workspace]
+resolver = "2"
+members = ["crates/fng-engine", "crates/fng-library", "crates/fng-cli", "app/src-tauri"]
