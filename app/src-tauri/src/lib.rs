@@ -1,8 +1,36 @@
+mod commands;
+pub mod pipeline;
+pub mod state;
+
+use fng_library::Settings;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let app_state = state::AppState::new(Settings::default_path()).expect("could not open the library");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(app_state)
+        .invoke_handler(tauri::generate_handler![
+            commands::list_rolls,
+            commands::get_roll,
+            commands::rename_roll,
+            commands::import_files,
+            commands::get_scan_preview,
+            commands::set_geometry,
+            commands::apply_geometry_to_roll,
+            commands::redetect_frame,
+            commands::set_roll_adjust,
+            commands::set_frame_adjust,
+            commands::render_preview,
+            commands::get_analysis,
+            commands::get_settings,
+            commands::set_tuning,
+            commands::set_library_root,
+            commands::save_export_preset,
+            commands::delete_export_preset,
+            commands::export_frames,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

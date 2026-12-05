@@ -1,0 +1,110 @@
+//! Application state: settings, the open library and the proxy-frame cache.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use fng_engine::analyze::Analysis;
+use fng_engine::{builtin_presets, ExportPreset, Geometry, Image16, Tuning};
+use fng_library::{Library, Settings};
+
+/// The cache holds at most this many frames; it is cleared when full.
+pub const CACHE_LIMIT: usize = 64;
+
+/// A proxy frame extracted with `geometry`, and its analysis.
+pub struct CachedFrame {
+    pub geometry: Geometry,
+    pub edge_percentile: f32,
+    pub frame: Arc<Image16>,
+    pub analysis: Arc<Analysis>,
+}
+
+pub struct AppState {
+    pub settings_path: PathBuf,
+    pub settings: Mutex<Settings>,
+    pub library: Mutex<Library>,
+    pub frames: Mutex<HashMap<String, CachedFrame>>,
+}
+
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl AppState {
+    /// Loads settings from `settings_path` and opens the library at their `library_root`.
+    pub fn new(settings_path: PathBuf) -> Result<AppState, String> {
+        let settings = Settings::load_from(&settings_path);
+        let library = Library::open(&settings.library_root).map_err(|e| e.to_string())?;
+        Ok(AppState {
+            settings_path,
+            settings: Mutex::new(settings),
+            library: Mutex::new(library),
+            frames: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// A handle on the current library; it holds only the root, so no lock is kept.
+    pub fn library(&self) -> Library {
+        Library { root: lock(&self.library).root.clone() }
+    }
+
+    pub fn tuning(&self) -> Tuning {
+        lock(&self.settings).tuning.clone()
+    }
+}
+
+fn save(state: &AppState, settings: &Settings) -> Result<(), String> {
+    settings.save_to(&state.settings_path).map_err(|e| e.to_string())
+}
+
+/// Settings with `export_presets` being the built-in presets followed by the user presets.
+pub fn get_settings(state: &AppState) -> Settings {
+    let mut s = lock(&state.settings).clone();
+    let mut presets = builtin_presets();
+    presets.append(&mut s.export_presets);
+    s.export_presets = presets;
+    s
+}
+
+pub fn set_tuning(state: &AppState, tuning: Tuning) -> Result<(), String> {
+    let mut s = lock(&state.settings);
+    s.tuning = tuning;
+    save(state, &s)
+}
+
+pub fn set_library_root(state: &AppState, path: PathBuf) -> Result<Settings, String> {
+    let library = Library::open(&path).map_err(|e| e.to_string())?;
+    {
+        let mut s = lock(&state.settings);
+        s.library_root = path;
+        save(state, &s)?;
+    }
+    *lock(&state.library) = library;
+    lock(&state.frames).clear();
+    Ok(get_settings(state))
+}
+
+pub fn save_export_preset(state: &AppState, preset: ExportPreset) -> Result<Settings, String> {
+    if builtin_presets().iter().any(|p| p.name == preset.name) {
+        return Err("A built-in preset has that name".to_string());
+    }
+    {
+        let mut s = lock(&state.settings);
+        let preset = ExportPreset { builtin: false, ..preset };
+        match s.export_presets.iter_mut().find(|p| p.name == preset.name) {
+            Some(existing) => *existing = preset,
+            None => s.export_presets.push(preset),
+        }
+        save(state, &s)?;
+    }
+    Ok(get_settings(state))
+}
+
+pub fn delete_export_preset(state: &AppState, name: &str) -> Result<Settings, String> {
+    {
+        let mut s = lock(&state.settings);
+        s.export_presets.retain(|p| p.name != name);
+        save(state, &s)?;
+    }
+    Ok(get_settings(state))
+}

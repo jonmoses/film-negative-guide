@@ -1224,12 +1224,15 @@ version = "0.1.0"
 dependencies = [
  "fng-engine",
  "fng-library",
+ "image",
+ "rayon",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
+ "tempfile",
 ]
 
 [[package]]
