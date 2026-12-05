@@ -27,6 +27,14 @@ describe("ExportStep", () => {
     expect(screen.getByRole("button", { name: "Export 3 frames" })).toBeEnabled();
   });
 
+  it("main view and side panel are direct children of the app grid", () => {
+    const { container } = render(<ExportStep />);
+    const app = container.querySelector(".app")!;
+    expect(app.querySelector(":scope > main.main-view.export-main")).not.toBeNull();
+    expect(app.querySelector(":scope > aside.side-panel")).not.toBeNull();
+    expect(app.querySelector(":scope > main .export-grid .export-thumb")).not.toBeNull();
+  });
+
   it("Select none disables export; one checked reads Export 1 frame", () => {
     render(<ExportStep />);
     click("Select none");

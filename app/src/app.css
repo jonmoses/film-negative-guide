@@ -95,3 +95,10 @@ input[type="text"] {
 .tuning-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tuning-panel th, .tuning-panel td { text-align: right; padding: 2px 4px; }
 .tuning-panel tbody th { text-align: left; font-weight: normal; color: var(--muted); }
+.export-main { grid-row: 2 / -1; overflow-y: auto; padding: 12px; }
+.export-main + .side-panel { grid-row: 2 / -1; }
+.export-actions { display: flex; gap: 8px; margin-bottom: 12px; }
+.export-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.export-thumb { display: flex; flex-direction: column; gap: 4px; font-size: 12px; overflow-wrap: anywhere; cursor: pointer; }
+.export-thumb img, .export-thumb .blob-placeholder { width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: contain; background: #111; display: block; }
+.export-thumb input { margin: 0; }
