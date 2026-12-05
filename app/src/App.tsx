@@ -4,7 +4,7 @@ import Library from "./screens/Library";
 import Import from "./screens/Import";
 import FrameStep from "./screens/FrameStep";
 import ColorStep from "./screens/ColorStep";
-import Stepper from "./components/Stepper";
+import ExportStep from "./screens/ExportStep";
 import "./app.css";
 
 export default function App() {
@@ -18,10 +18,5 @@ export default function App() {
   if (screen === "import") return <Import />;
   if (screen === "frame") return <FrameStep />;
   if (screen === "color") return <ColorStep />;
-  return (
-    <div className="app">
-      <Stepper />
-      <div data-testid="step-placeholder" />
-    </div>
-  );
+  return <ExportStep />;
 }
