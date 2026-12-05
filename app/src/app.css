@@ -65,3 +65,11 @@ input[type="text"] {
 .progress { display: flex; flex-direction: column; gap: 4px; }
 .progress progress { width: 100%; accent-color: var(--accent); }
 .error { color: #e5534b; }
+.corner-editor { width: 100%; height: 100%; display: block; }
+.corner-handle { fill: #fff; stroke: #5ac8fa; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; touch-action: none; }
+.corner-handle:focus { outline: none; fill: #5ac8fa; }
+.side-panel .help, .side-panel .warning { font-size: 12px; }
+.side-panel .help { color: var(--muted); }
+.side-panel .warning { color: #ffcc00; }
+.side-panel > button { display: block; width: 100%; margin-bottom: 6px; }
+.button-row { display: flex; gap: 4px; margin-bottom: 10px; }
