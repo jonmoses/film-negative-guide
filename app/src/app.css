@@ -73,3 +73,25 @@ input[type="text"] {
 .side-panel .warning { color: #ffcc00; }
 .side-panel > button { display: block; width: 100%; margin-bottom: 6px; }
 .button-row { display: flex; gap: 4px; margin-bottom: 10px; }
+.side-panel h2 { font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+.toggle { display: flex; margin-bottom: 8px; }
+.toggle button { flex: 1; border-radius: 0; }
+.toggle button:first-child { border-radius: 4px 0 0 4px; }
+.toggle button:last-child { border-radius: 0 4px 4px 0; }
+.toggle button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.main-view.preview { display: flex; align-items: center; justify-content: center; background: #111; }
+.main-view.preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.histogram { display: block; width: 100%; height: auto; margin: 10px 0; background: var(--bg); border-radius: 4px; }
+.tuning-panel {
+  position: fixed; top: 56px; left: 16px; width: 300px; z-index: 10;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.tuning-panel h2 { font-size: 13px; margin: 0 0 8px; }
+.tuning-panel fieldset { border: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
+.tuning-panel legend { color: var(--muted); margin-bottom: 4px; }
+.tuning-field { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.tuning-field input { width: 80px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+.tuning-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tuning-panel th, .tuning-panel td { text-align: right; padding: 2px 4px; }
+.tuning-panel tbody th { text-align: left; font-weight: normal; color: var(--muted); }
