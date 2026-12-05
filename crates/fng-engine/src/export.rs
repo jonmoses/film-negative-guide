@@ -36,13 +36,13 @@ pub fn resize_long_edge(img: &Image16, long_edge: u32) -> Image16 {
     Image16 { width, height, data: out.into_raw() }
 }
 
-pub fn to_jpeg_bytes(img: &Image16, quality: u8) -> Result<Vec<u8>, EngineError> {
+pub fn to_jpeg_bytes(img: &Image16, quality: u8) -> Vec<u8> {
     let buf = to_buffer8(img);
     let mut bytes = Vec::new();
     JpegEncoder::new_with_quality(&mut bytes, quality)
         .encode_image(&buf)
-        .map_err(|e| EngineError::Decode(e.to_string()))?;
-    Ok(bytes)
+        .expect("JPEG encode");
+    bytes
 }
 
 /// Writes `img` to exactly `path` according to `preset`.
@@ -60,7 +60,7 @@ pub fn encode(img: &Image16, preset: &ExportPreset, path: &Path) -> Result<(), E
     }
     let err = |e: image::ImageError| EngineError::Decode(e.to_string());
     match preset.format {
-        ExportFormat::Jpeg => std::fs::write(path, to_jpeg_bytes(img, preset.quality)?)?,
+        ExportFormat::Jpeg => std::fs::write(path, to_jpeg_bytes(img, preset.quality))?,
         ExportFormat::Tiff if preset.bit_depth == 8 => {
             to_buffer8(img).save_with_format(path, image::ImageFormat::Tiff).map_err(err)?
         }
@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn export_to_jpeg_bytes() {
-        let bytes = to_jpeg_bytes(&gradient(120, 80), 90).unwrap();
+        let bytes: Vec<u8> = to_jpeg_bytes(&gradient(120, 80), 90);
         assert_eq!(&bytes[..2], &[0xFF, 0xD8]);
         let back = image::load_from_memory(&bytes).unwrap();
         assert_eq!((back.width(), back.height()), (120, 80));

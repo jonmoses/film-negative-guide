@@ -2,7 +2,8 @@
 
 use rayon::prelude::*;
 
-use crate::analyze::{levels, Analysis};
+pub use crate::analyze::{levels, Levels};
+use crate::analyze::Analysis;
 use crate::{Adjust, Image16, Tuning};
 
 pub fn convert(frame: &Image16, analysis: &Analysis, adjust: &Adjust, tuning: &Tuning) -> Image16 {
@@ -57,6 +58,13 @@ mod tests {
 
     fn mid(a: &Analysis) -> [f32; 3] {
         [0, 1, 2].map(|c| (a.lo[c] + a.hi[c]) / 2.0)
+    }
+
+    #[test]
+    fn convert_levels_path_matches_plan() {
+        let a = analyze(&spread_frame(), 0.1);
+        let l: crate::convert::Levels = crate::convert::levels(&a, &Adjust::default(), &Tuning::default());
+        assert!(l.white[0] > l.black[0]);
     }
 
     #[test]

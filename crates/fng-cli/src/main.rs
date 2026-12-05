@@ -102,7 +102,7 @@ fn write_jpeg(img: &Image16, path: &Path) -> Result<(), EngineError> {
             std::fs::create_dir_all(parent)?;
         }
     }
-    std::fs::write(path, to_jpeg_bytes(img, 90)?)?;
+    std::fs::write(path, to_jpeg_bytes(img, 90))?;
     Ok(())
 }
 
