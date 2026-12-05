@@ -869,11 +869,11 @@ The owner's real negatives are in `/Users/jonmoses/film-negative-guide/samples` 
 
 Look at every overlay in `target/fng-samples/*.detect.jpg` and at `contact.jpg`. On the medium-format rolls the quadrilateral must sit on the edge of the picture, inside the bright film-base strip; on the 35mm roll it must sit between the two sprocket rows. If an assertion fails or the overlays are off, change `frame.rs` until they are right: first the named constants, then the details of steps 4 to 9 if constants are not enough. Keep every Task 3 test passing (change a Task 3 test only when the step it checks was changed, and say so), and record what changed and why in `README.md`. In the converted frames, check that no white or black border remains at the edges at the default inset; report in `README.md`, per roll, how many frames look right.
 
-Then confirm the whole product builds and its tests pass: `cargo test --workspace`, `pnpm -C app test`, and `pnpm -C app tauri build --debug`.
+Then confirm the whole product builds and its tests pass: `cargo test --workspace`, `pnpm -C app test`, and `pnpm -C app tauri build --debug --bundles app` (the app bundle only; disk-image packaging is out of scope and its Finder scripting does not run unattended).
 
 `README.md`: what FNG is in two sentences; prerequisites (`brew install libraw`, Rust, Node, pnpm); how to run (`pnpm -C app tauri dev`), test (the Suite line) and run the sample check (this task's Test line); the library layout from Interfaces; the tuning panel shortcut (Cmd+Shift+T) and the three clip rules in one line each; any constants changed in this task.
 
 Test cases:
 - `samples_detect_and_convert` passes with `FNG_SAMPLES` set to `/Users/jonmoses/film-negative-guide/samples`.
 - `cargo test --workspace` and `pnpm -C app test` pass.
-- `pnpm -C app tauri build --debug` exits 0.
+- `pnpm -C app tauri build --debug --bundles app` exits 0.
