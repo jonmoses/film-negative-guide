@@ -15,9 +15,9 @@ pub const SPAN: f64 = 0.80;
 pub const RUN: usize = 4;
 pub const MAX_DEPTH: f64 = 0.40;
 pub const RANSAC_ITERS: usize = 200;
-pub const INLIER_PX: f64 = 2.0;
+pub const INLIER_PX: f64 = 3.0;
 pub const MIN_INLIERS: usize = 16;
-pub const MIN_CONFIDENCE: f64 = 0.5;
+pub const MIN_CONFIDENCE: f64 = 0.4;
 pub const BARE_LIGHT: f64 = 0.95;
 pub const HOLE_ROW_FRACTION: f64 = 0.03;
 pub const HOLE_DEPTH: f64 = 0.30;
@@ -164,7 +164,9 @@ const BOTTOM: usize = 2;
 const LEFT: usize = 3;
 
 /// Edge points of one side. Coordinates are pixel boundaries: pixel `i` spans `i..i + 1`.
-fn scan_side(border: &[bool], w: usize, b: [usize; 4], side: usize) -> Vec<Pt> {
+/// The base level is taken per side, from the bright pixels the side's scanlines cross, because
+/// the backlight and the film base are not even across a real scan.
+fn scan_side(luma: &[f64], m: &[bool], w: usize, b: [usize; 4], side: usize) -> Vec<Pt> {
     let [x0, y0, x1, y1] = b;
     let horizontal = side == TOP || side == BOTTOM;
     let (a_lo, a_hi) = if horizontal { (x0, x1) } else { (y0, y1) };
@@ -175,18 +177,35 @@ fn scan_side(border: &[bool], w: usize, b: [usize; 4], side: usize) -> Vec<Pt> {
     let start = a_lo as f64 + along * (1.0 - SPAN) / 2.0;
     let end = a_lo as f64 + along * (1.0 + SPAN) / 2.0;
     let forward = side == TOP || side == LEFT;
+    let at = |s: usize| if forward { d_lo + s } else { d_hi - s };
+    let line_at = |k: usize| {
+        let a = start + (end - start) * k as f64 / (SCANLINES - 1) as f64;
+        (a.floor() as usize).clamp(a_lo, a_hi)
+    };
+    let idx = |a: usize, d: usize| if horizontal { d * w + a } else { a * w + d };
+    let mut vals: Vec<f64> = Vec::new();
+    for k in 0..SCANLINES {
+        let a = line_at(k);
+        for s in 0..steps {
+            let i = idx(a, at(s));
+            if m[i] {
+                vals.push(luma[i]);
+            }
+        }
+    }
+    if vals.is_empty() {
+        return Vec::new();
+    }
+    vals.sort_by(|p, q| p.partial_cmp(q).unwrap());
+    let base = vals[((BASE_PERCENTILE * (vals.len() - 1) as f64).floor() as usize).min(vals.len() - 1)];
     let mut pts = Vec::new();
     for k in 0..SCANLINES {
-        let a = start + (end - start) * k as f64 / (SCANLINES - 1) as f64;
-        let a = (a.floor() as usize).clamp(a_lo, a_hi);
-        let at = |s: usize| if forward { d_lo + s } else { d_hi - s };
+        let a = line_at(k);
         let mut seen_border = false;
         let mut run = 0usize;
         let mut found = None;
         for s in 0..steps {
-            let d = at(s);
-            let (x, y) = if horizontal { (a, d) } else { (d, a) };
-            let is_border = border[y * w + x];
+            let is_border = luma[idx(a, at(s))] >= BORDER_RATIO * base;
             if !seen_border {
                 seen_border = is_border;
                 continue;
@@ -444,18 +463,6 @@ fn detect_traced(img: &Image16) -> (Detection, [[f32; 2]; 4]) {
         return fb();
     }
 
-    let mut vals: Vec<f64> = Vec::new();
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            if m[y * w + x] {
-                vals.push(work.luma[y * w + x]);
-            }
-        }
-    }
-    vals.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let base = vals[((BASE_PERCENTILE * (vals.len() - 1) as f64).floor() as usize).min(vals.len() - 1)];
-    let border: Vec<bool> = work.luma.iter().map(|&l| l >= BORDER_RATIO * base).collect();
-
     let box_line = |side: usize| match side {
         TOP => Line { n: [0.0, 1.0], c: y0 as f64 },
         BOTTOM => Line { n: [0.0, 1.0], c: (y1 + 1) as f64 },
@@ -466,7 +473,7 @@ fn detect_traced(img: &Image16) -> (Detection, [[f32; 2]; 4]) {
     let mut confidence = f64::INFINITY;
     let mut lines = [box_line(TOP); 4];
     for side in [TOP, RIGHT, BOTTOM, LEFT] {
-        let pts = scan_side(&border, w, b, side);
+        let pts = scan_side(&work.luma, &m, w, b, side);
         let fit = ransac(&pts);
         let inliers = fit.map_or(0, |(_, n)| n);
         lines[side] = match fit {

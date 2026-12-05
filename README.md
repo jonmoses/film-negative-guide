@@ -1,0 +1,65 @@
+# Film Negative Guide
+
+Film Negative Guide (FNG) is a Mac app that turns camera scans of color film negatives into finished positives. It imports RAW, TIFF, JPEG or PNG scans as a roll or as loose frames, finds each frame's corners on its own, converts the negatives to positives with roll-wide and per-frame adjustments, and exports them with presets.
+
+## Prerequisites
+
+- `brew install libraw`
+- Rust (stable, with Cargo)
+- Node
+- pnpm
+
+## Run, test, build, sample check
+
+```sh
+# Run the app
+pnpm -C app tauri dev
+
+# Test (the whole suite)
+cargo test --workspace && pnpm -C app test
+
+# Build check: the debug app bundle only (disk-image packaging is out of scope)
+pnpm -C app tauri build --debug --bundles app
+
+# Real-sample check: detects and converts every scan in the folder into target/fng-samples
+FNG_SAMPLES="/Users/jonmoses/film-negative-guide/samples" cargo test -p fng-cli --test samples -- --ignored --nocapture
+```
+
+## Library layout
+
+```
+<library_root>/                      default: <Pictures>/Film Negative Guide
+  Rolls/<Roll Name>/roll.json
+  Rolls/<Roll Name>/Originals/<copied files>
+  Rolls/<Roll Name>/Exports/<Preset Name>/<exported files>
+  Frames/roll.json                   the loose-frames collection, id "loose"
+  Frames/Originals/
+  Frames/Exports/<Preset Name>/
+  .cache/<roll_id>/<frame_id>.tif    16-bit RGB proxy, long edge 1600
+```
+
+Settings live in `<config_dir>/com.filmnegativeguide.fng/config.json`.
+
+## Tuning panel
+
+Cmd+Shift+T shows or hides the hidden `Tuning` panel, which switches the clip rule live:
+
+- **Same offset** (`offset`): every channel's white and black points move inward by the same amount, the vividness divided by 100.
+- **Same fraction of width** (`width_fraction`): every channel's white and black points move inward by the same fraction of that channel's range.
+- **Same share of pixels** (`pixel_share`): every channel clips the same share of its pixels at white and at black.
+
+## Frame detection changes from the real samples
+
+Running the sample check on the owner's 36 scans (11 `lomography92`, 11 `kodakGold200`, 14 `MegaExpiredFilm`) first gave 5 of 11 `auto` on `lomography92`. On several medium-format frames the right or left side landed on the outer edge of the film-base strip instead of on the picture.
+
+- **Base level per side (step 5).** The base level used to be one value for the whole opening. On the real scans the backlight and the film base are uneven: the top and bottom strips of a 120 frame read about 0.73 while the side strips read about 0.63, and the holder pegs inside the opening box pushed the global level up further. With `BORDER_RATIO` 0.90 the side strips then stopped counting as border-like, and the side fell back to the box edge. Each side now takes its base level (the `BASE_PERCENTILE` quantile of the bright-mask pixels) from the pixels its own scanlines cross. This changes no Task 3 test.
+- **`INLIER_PX` 2.0 to 3.0.** Medium-format film is not perfectly flat in the holder, so its picture edges bow by a pixel or two at working resolution.
+- **`MIN_CONFIDENCE` 0.5 to 0.4.** Where the picture is as bright as the film base next to it, some scanlines can't find the edge and become outliers, even though the fitted line is right. At 0.4 the frames whose lines are visibly correct report `auto`. The three that stay `needs_review` (`_DSF9292` and `_DSF9293` of `kodakGold200`, `_DSF9325` of `lomography92`, all with confidence 0.39 or lower) are the ones whose top edge is visibly tilted into the picture.
+
+Result: `lomography92` 10 of 11 `auto`, `kodakGold200` 9 of 11 `auto`, `MegaExpiredFilm` 14 of 14 `auto`, and no bare-light pixel inside the quadrilateral on any of the 14 35mm frames.
+
+## Converted frames at the default inset (0.01)
+
+- `lomography92`: 11 of 11 look right, with no white or black border at the edges.
+- `kodakGold200`: 9 of 11 look right. `_DSF9300` keeps a thin white line of film base along the bottom, and `_DSF9302` keeps a thin black line along the left.
+- `MegaExpiredFilm`: 0 of 14 look fully right. Top and bottom are clean on all 14 (the quadrilateral sits between the sprocket rows), but on every frame a thin dark band of the holder remains at the left and right edges, because the left and right sides fall on the opening's edges. `DSCF1570` also shows the end of the strip at the left. The 35mm scan holds about one and a half pictures across the strip, so the crop is not one picture anyway.
