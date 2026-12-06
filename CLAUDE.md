@@ -31,5 +31,13 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 - Less-used controls live in each screen's More menu.
 - Adjustments are never typed: sliders (later curves) only; values are read-only readouts.
 
+## Platforms
+- macOS and Windows x64 are both first-class; a feature is not done until it works on both. CI (`.github/workflows/ci.yml`) tests both and builds the Windows installer.
+- Platform code is `cfg` (Rust) or `lib/platform.ts` (front end) and nothing else; prefer portable std APIs. New Rust dependencies must build with MSVC and `+crt-static` (pure Rust is safest).
+- LibRaw: pkg-config on macOS, vcpkg `x64-windows-static` on Windows, linked statically there; paths reach the shim as UTF-16 on Windows, so non-ASCII paths work.
+- File and folder names made from user text go through `fng_engine::names::portable_name` (mirrored in `app/src/lib/rollFolder.ts`): no Windows-forbidden characters, device names or trailing dots, at most 100 characters. Name collisions are compared ignoring case.
+- The front end never assumes macOS: shortcut labels via `keyLabel`, handlers accept Cmd or Ctrl, paths shown via `joinPath`, the drawn title bar only on macOS, "Show in Finder" / "Show in Explorer" via `revealLabel`.
+- Tests never hard-code `/` roots, `/tmp` or Unix permissions; they use `tempfile` and `Path::join`.
+
 ## Git
 - No commit message carries a Co-Authored-By or Claude-Session trailer.

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fng_engine::{ClipRule, ExportFormat, ExportPreset, Tuning};
-use fng_library::{ImportTarget, Library, LibraryError, RollInfo, RollKind, Settings};
+use fng_library::{sanitize, ImportTarget, Library, LibraryError, RollInfo, RollKind, Settings};
 
 fn write(dir: &Path, name: &str, contents: &str) -> PathBuf {
     let p = dir.join(name);
@@ -367,4 +367,45 @@ fn roll_summary_counts() {
     assert_eq!(s.cover_frame_ids, ids);
     assert_eq!(s.disk_bytes, 10);
     assert_eq!(s.scanned_at, "2026-11-01T10:00:00Z");
+}
+
+#[test]
+fn save_replaces_a_config_another_handle_holds_open() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("config.json");
+    let first = Settings { library_root: t.path().join("one"), ..Settings::default() };
+    first.save_to(&path).unwrap();
+    // A reader still holds the old file open (on Windows, std opens with delete sharing).
+    let held = fs::File::open(&path).unwrap();
+    let second = Settings { library_root: t.path().join("two"), ..Settings::default() };
+    second.save_to(&path).unwrap();
+    second.save_to(&path).unwrap();
+    drop(held);
+    assert_eq!(Settings::load_from(&path), second);
+    assert!(no_tmp_files(t.path()));
+}
+
+#[test]
+fn library_under_a_non_ascii_folder_imports_and_lists() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("Zoë Ünïcødé 写真").join("Film Negative Guide");
+    let a = write(&t.path().join("Søren's scans"), "négatif 1.jpg", "a");
+    let lib = Library::open(&root).unwrap();
+    let res = lib.import(&[a], &roll_target("Été à Kyōto")).unwrap();
+    assert!(root.join("Rolls").join("Été à Kyōto").join("Originals").join("négatif 1.jpg").is_file());
+    let list = lib.list_rolls().unwrap();
+    assert_eq!(list[0].name, "Été à Kyōto");
+    assert_eq!(lib.load_roll(&res.roll.id).unwrap().frames[0].file_name, "négatif 1.jpg");
+}
+
+#[test]
+fn roll_named_like_a_windows_device_gets_a_usable_folder() {
+    let t = tempfile::tempdir().unwrap();
+    let a = write(&t.path().join("src"), "a.jpg", "a");
+    let lib = Library::open(&t.path().join("lib")).unwrap();
+    let res = lib.import(&[a.clone()], &roll_target("aux")).unwrap();
+    assert_eq!(lib.roll_dir(&res.roll.id).unwrap(), lib.root.join("Rolls").join("aux-"));
+    let res = lib.import(&[a], &roll_target("Trip...")).unwrap();
+    assert_eq!(lib.roll_dir(&res.roll.id).unwrap(), lib.root.join("Rolls").join("Trip"));
+    assert_eq!(sanitize(".."), "Untitled Roll");
 }

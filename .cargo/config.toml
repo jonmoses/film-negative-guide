@@ -1,0 +1,5 @@
+# Windows links the C runtime statically (with Tauri's default hybrid CRT, only the system UCRT
+# stays dynamic), so the installed app needs no Visual C++ redistributable and LibRaw, which vcpkg
+# builds for the `x64-windows-static` triplet, links into the executable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

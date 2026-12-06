@@ -47,16 +47,20 @@ pub fn resize_to(img: &Image16, width: u32, height: u32) -> Image16 {
     Image16 { width, height, data: out.into_raw() }
 }
 
-/// File stem for an export: `{name}` original stem, `{roll}` roll name, `{frame}` index padded to 2 digits.
+/// File stem for an export: `{name}` original stem, `{roll}` roll name, `{frame}` index padded to 2 digits,
+/// made a portable name (`names::portable_name`); the original stem, or `Frame`, when that leaves nothing.
 pub fn export_name(pattern: &str, roll_name: &str, frame_index: usize, original_stem: &str) -> String {
     let pattern = if pattern.trim().is_empty() { "{name}" } else { pattern };
-    pattern
+    let rendered = pattern
         .replace("{name}", original_stem)
         .replace("{roll}", roll_name)
-        .replace("{frame}", &format!("{frame_index:02}"))
-        .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c })
-        .collect()
+        .replace("{frame}", &format!("{frame_index:02}"));
+    let name = crate::names::portable_name(&rendered);
+    if !name.is_empty() {
+        return name;
+    }
+    let stem = crate::names::portable_name(original_stem);
+    if stem.is_empty() { "Frame".to_string() } else { stem }
 }
 
 pub fn to_jpeg_bytes(img: &Image16, quality: u8) -> Vec<u8> {
@@ -175,5 +179,8 @@ mod tests {
         assert_eq!(export_name("", "Slab", 3, "_DSF9316"), "_DSF9316");
         assert_eq!(export_name("a/b:{name}", "Slab", 3, "_DSF9316"), "a-b-_DSF9316");
         assert_eq!(export_name("{frame}\\x", "Slab", 12, "s"), "12-x");
+        assert_eq!(export_name("{roll}", "Roll?", 1, "s"), "Roll-");
+        assert_eq!(export_name("{roll}", "CON", 1, "s"), "CON-");
+        assert_eq!(export_name("{roll}.", "..", 1, "_DSF1"), "_DSF1");
     }
 }

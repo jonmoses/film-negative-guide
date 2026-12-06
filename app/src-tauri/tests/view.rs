@@ -164,7 +164,6 @@ fn estimate_export_tiff16() {
         total += fe.bytes;
     }
     assert_eq!(e.bytes, total);
-    #[cfg(unix)]
     assert!(e.free_bytes.unwrap() > 0);
 }
 

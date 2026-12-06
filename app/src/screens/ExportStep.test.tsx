@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-li
 import { mockApi, resetMock } from "../api/mock";
 import { useStore, initialState } from "../store";
 import ExportStep from "./ExportStep";
+import { setPlatform } from "../lib/platform";
 
 const ADJ = { vividness: 0, exposure: 0.5, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0] as [number, number, number], white_trim: [0, 0, 0] as [number, number, number] };
 
@@ -210,6 +211,21 @@ describe("ExportStep", () => {
     await waitFor(() => expect(screen.getByText("Exported 1 files")).toBeInTheDocument());
     click("Show in Finder");
     expect(reveal).toHaveBeenCalledWith("/tmp/out");
+  });
+
+  it("on Windows: Show in Explorer, and the roll folder joins with a backslash", async () => {
+    setPlatform("windows");
+    vi.spyOn(mockApi, "pickFolder").mockResolvedValue("C:\\Users\\Zoë\\Out");
+    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "C:\\Users\\Zoë\\Out\\Gold 200 Test", files: ["a.tif"], canceled: false });
+    const reveal = vi.spyOn(mockApi, "revealPath");
+    render(<ExportStep />);
+    click("Choose…");
+    await waitFor(() => expect(screen.getByTestId("xs-final")).toHaveTextContent("C:\\Users\\Zoë\\Out\\Gold 200 Test"));
+    click("Export 11 frames");
+    await waitFor(() => expect(screen.getByText("Exported 1 files")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Show in Finder" })).toBeNull();
+    click("Show in Explorer");
+    expect(reveal).toHaveBeenCalledWith("C:\\Users\\Zoë\\Out\\Gold 200 Test");
   });
 
   it("no chosen folder: no Arrange switch and destDir null", async () => {

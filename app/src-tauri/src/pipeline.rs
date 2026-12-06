@@ -530,9 +530,10 @@ pub fn redetect_frame(state: &AppState, roll_id: &str, frame_id: &str) -> Result
     geometry.ok_or_else(|| format!("not found: {frame_id}"))
 }
 
-/// `<stem>.<ext>` in `dir`, or `<stem>-2.<ext>`, `<stem>-3.<ext>`, ... when taken on disk or by `reserved`.
+/// `<stem>.<ext>` in `dir`, or `<stem>-2.<ext>`, `<stem>-3.<ext>`, ... when taken on disk or by `reserved`
+/// (lowercased names: Windows and macOS file systems ignore case, so `A.jpg` would overwrite `a.jpg`).
 fn unique_export_name(dir: &Path, stem: &str, ext: &str, reserved: &HashSet<String>) -> String {
-    let free = |name: &String| !reserved.contains(name) && !dir.join(name).exists();
+    let free = |name: &String| !reserved.contains(&name.to_lowercase()) && !dir.join(name).exists();
     let first = format!("{stem}.{ext}");
     if free(&first) {
         return first;
@@ -599,7 +600,7 @@ pub fn export_pipeline_threads(
         .into_iter()
         .map(|(frame, stem)| {
             let name = unique_export_name(&dest, &stem, ext, &reserved);
-            reserved.insert(name.clone());
+            reserved.insert(name.to_lowercase());
             (frame, name)
         })
         .collect();
@@ -676,4 +677,19 @@ pub fn export_pipeline_threads(
     let canceled = canceled.into_inner().unwrap_or_else(|e| e.into_inner());
     let files = written.into_iter().flatten().collect();
     Ok(ExportOutcome { dest_dir: dest.to_string_lossy().into_owned(), files, canceled })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unique_export_name_ignores_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut reserved = HashSet::new();
+        reserved.insert("a.jpg".to_string());
+        assert_eq!(unique_export_name(dir.path(), "A", "jpg", &reserved), "A-2.jpg");
+        std::fs::write(dir.path().join("b.jpg"), b"x").unwrap();
+        assert_eq!(unique_export_name(dir.path(), "b", "jpg", &HashSet::new()), "b-2.jpg");
+    }
 }

@@ -3,6 +3,7 @@ import { render, screen, fireEvent, cleanup, within } from "@testing-library/rea
 import { resetMock } from "./api/mock";
 import { useStore, initialState } from "./store";
 import App from "./App";
+import { setPlatform } from "./lib/platform";
 
 beforeEach(() => {
   resetMock();
@@ -30,6 +31,15 @@ describe("App", () => {
     expect(bar).toHaveTextContent("Film Negative Guide");
     expect(bar).toHaveAttribute("data-tauri-drag-region");
     expect(container.firstElementChild?.firstElementChild).toBe(bar);
+  });
+
+  it("on Windows keeps the native title bar: no drawn bar and no space for traffic lights", async () => {
+    setPlatform("windows");
+    const { container } = render(<App />);
+    await screen.findByText("Gold 200 Test");
+    expect(container.querySelector(".titlebar")).toBeNull();
+    expect(container.querySelector("[data-tauri-drag-region]")).toBeNull();
+    expect(container.firstElementChild?.firstElementChild).toHaveClass("app-screen");
   });
 
   it("has no white light: no data-light attribute and no White light switch", async () => {

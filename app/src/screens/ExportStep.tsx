@@ -6,6 +6,7 @@ import { Menu, Panel, ProgressBar, Section, Segmented, Slider, Thumb, ToolButton
 import { useRollDetails } from "./useRollDetails";
 import { formatBytes, formatEta } from "../lib/format";
 import { rollFolderName } from "../lib/rollFolder";
+import { joinPath, revealLabel } from "../lib/platform";
 import "./export.css";
 
 const ESTIMATE_MS = 200;
@@ -144,7 +145,7 @@ export default function ExportStep() {
     if (dir) setDestDir(dir);
   };
 
-  const finalDir = destDir === null ? null : arrange === "roll" ? `${destDir}/${rollFolderName(roll.name)}` : destDir;
+  const finalDir = destDir === null ? null : arrange === "roll" ? joinPath(destDir, rollFolderName(roll.name)) : destDir;
   const short = estimate && estimate.free_bytes !== null && estimate.bytes > estimate.free_bytes;
   const more: MenuItem[] = [
     { label: "Adjusted only", onSelect: () => setSelected(new Set(ready.filter(isAdjusted).map((f) => f.id))) },
@@ -261,7 +262,7 @@ export default function ExportStep() {
                 <span className="mono">sRGB</span>
                 <span className="xs-k">Folder</span>
                 <span className="xs-folder">
-                  <span className="mono" title={destDir ?? undefined}>{destDir ?? `…/${roll.name}/Exports/${effective?.name ?? ""}`}</span>
+                  <span className="mono" title={destDir ?? undefined}>{destDir ?? joinPath("…", roll.name, "Exports", effective?.name ?? "")}</span>
                   <ToolButton onClick={() => void pickFolder()}>Choose…</ToolButton>
                   {destDir !== null && <ToolButton onClick={() => setDestDir(null)}>Default</ToolButton>}
                 </span>
@@ -313,7 +314,7 @@ export default function ExportStep() {
             {!exporting && outcome && (
               <div className="xs-done">
                 <span>{outcome.canceled ? `Export canceled after ${outcome.files.length} files` : `Exported ${outcome.files.length} files`}</span>
-                <ToolButton onClick={() => void api.revealPath(outcome.dest_dir)}>Show in Finder</ToolButton>
+                <ToolButton onClick={() => void api.revealPath(outcome.dest_dir)}>{revealLabel()}</ToolButton>
               </div>
             )}
             {error && <div role="alert" className="warn">{error}</div>}

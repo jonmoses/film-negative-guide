@@ -5,6 +5,7 @@ import Import from "./screens/Import";
 import FrameStep from "./screens/FrameStep";
 import ColorStep from "./screens/ColorStep";
 import ExportStep from "./screens/ExportStep";
+import { isMac } from "./lib/platform";
 
 function ScreenView({ screen }: { screen: Screen }) {
   if (screen === "library") return <Library />;
@@ -14,7 +15,8 @@ function ScreenView({ screen }: { screen: Screen }) {
   return <ExportStep />;
 }
 
-/** The app root: the window's title bar above the current screen. */
+/** The app root: on macOS the window's own title bar (the native one is hidden behind the traffic
+ * lights), then the current screen. Windows and Linux keep the native title bar. */
 export function LightsOnApp() {
   const screen = useStore((s) => s.screen);
   const loadSettings = useStore((s) => s.loadSettings);
@@ -24,7 +26,7 @@ export function LightsOnApp() {
 
   return (
     <div className="app-root">
-      <div className="titlebar" data-tauri-drag-region>Film Negative Guide</div>
+      {isMac() && <div className="titlebar" data-tauri-drag-region>Film Negative Guide</div>}
       <div className="app-screen">
         <ScreenView screen={screen} />
       </div>

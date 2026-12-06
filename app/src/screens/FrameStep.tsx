@@ -11,6 +11,7 @@ import { useRollDetails } from "./useRollDetails";
 import { formatEta } from "../lib/format";
 import { nudge } from "../lib/geometry";
 import { shortcutKey } from "../lib/shortcuts";
+import { keyLabel } from "../lib/platform";
 import { PROXY_EDGE, percent, type Zoom } from "../lib/zoom";
 import CornerEditor from "./frame/CornerEditor";
 import "./frame/frame.css";
@@ -562,7 +563,7 @@ export default function FrameStep() {
           `${zoom === "fit" ? `Fit${fit === null ? "" : ` · ${percent(fit)}`}` : percent(zoom)} · ${frame ? `${frame.width} × ${frame.height}` : "—"} px`,
           corner !== null ? `Corner ${CORNERS[corner]} selected` : "No corner selected",
         ]}
-        right={["Tab next corner", "arrows 1 px · ⇧ 10 px", "Esc clear corner", "↵ confirm"]}
+        right={["Tab next corner", `arrows 1 px · ${keyLabel("shift")} 10 px`, "Esc clear corner", "↵ confirm"]}
       />
       {details.dialog}
     </div>
