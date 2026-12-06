@@ -71,6 +71,30 @@ describe("ExportStep", () => {
     expect((screen.getByLabelText("Quality") as HTMLInputElement).value).toBe("85");
   });
 
+  it("JPEG quality is a slider with a read-only readout, neutral at the preset's quality", async () => {
+    const est = vi.spyOn(mockApi, "estimateExport");
+    render(<ExportStep />);
+    fireEvent.click(screen.getByRole("radio", { name: "Social Media" }));
+    expect(screen.queryByRole("spinbutton", { name: "Quality" })).toBeNull();
+    expect(screen.queryAllByRole("spinbutton").filter((e) => e.id === "xs-quality")).toHaveLength(0);
+    const quality = screen.getByRole("slider", { name: "Quality" });
+    expect(quality).toHaveAttribute("min", "1");
+    expect(quality).toHaveAttribute("max", "100");
+    expect(quality).toHaveAttribute("step", "1");
+    expect(screen.getByLabelText("Quality value")).toHaveTextContent("85");
+    expect(screen.getByLabelText("Quality value").tagName).toBe("OUTPUT");
+    fireEvent.change(quality, { target: { value: "70" } });
+    fireEvent.keyUp(quality, { key: "ArrowLeft" });
+    expect(screen.getByLabelText("Quality value")).toHaveTextContent("70");
+    expect(screen.getByText("modified ●")).toBeInTheDocument();
+    await waitFor(() => expect(est.mock.calls.some((c) => c[2].quality === 70 && c[2].name === "Custom")).toBe(true));
+    fireEvent.doubleClick(quality);
+    expect(screen.getByLabelText("Quality value")).toHaveTextContent("85");
+    expect(screen.queryByText("modified ●")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "tiff" } });
+    expect(screen.queryByRole("slider", { name: "Quality" })).toBeNull();
+  });
+
   it("fields follow format and long edge", () => {
     render(<ExportStep />);
     expect(screen.getByText("…/Gold 200 Test/Exports/Highest Quality")).toBeInTheDocument();

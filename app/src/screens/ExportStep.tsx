@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { Adjust, ExportEstimate, ExportOutcome, ExportPreset, Frame, Id, Progress } from "../api";
 import { useStore } from "../store";
-import { Menu, Panel, ProgressBar, Section, Segmented, Thumb, ToolButton, Toolbar, TopBar, labelLine, sectionKey, type MenuItem } from "../ui";
+import { Menu, Panel, ProgressBar, Section, Segmented, Slider, Thumb, ToolButton, Toolbar, TopBar, labelLine, sectionKey, type MenuItem } from "../ui";
 import { useRollDetails } from "./useRollDetails";
 import { formatBytes, formatEta } from "../lib/format";
 import { rollFolderName } from "../lib/rollFolder";
@@ -240,9 +240,8 @@ export default function ExportStep() {
                 )}
                 {fields.format === "jpeg" && (
                   <>
-                    <label htmlFor="xs-quality">Quality</label>
-                    <input id="xs-quality" type="number" min={1} max={100} value={fields.quality}
-                      onChange={(e) => update({ quality: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })} />
+                    <Slider label="Quality" value={fields.quality} min={1} max={100} step={1} neutral={preset?.quality ?? fields.quality}
+                      onChange={(v) => update({ quality: v })} onCommit={(v) => update({ quality: v })} />
                   </>
                 )}
                 <label htmlFor="xs-long">Long edge</label>
@@ -258,9 +257,9 @@ export default function ExportStep() {
                       onChange={(e) => update({ long_edge: Number(e.target.value) })} />
                   </>
                 )}
-                <span>Profile</span>
+                <span className="xs-k">Profile</span>
                 <span className="mono">sRGB</span>
-                <span>Folder</span>
+                <span className="xs-k">Folder</span>
                 <span className="xs-folder">
                   <span className="mono" title={destDir ?? undefined}>{destDir ?? `…/${roll.name}/Exports/${effective?.name ?? ""}`}</span>
                   <ToolButton onClick={() => void pickFolder()}>Choose…</ToolButton>
@@ -268,7 +267,7 @@ export default function ExportStep() {
                 </span>
                 {destDir !== null && (
                   <>
-                    <span>Arrange</span>
+                    <span className="xs-k">Arrange</span>
                     <span className="xs-arrange">
                       <Segmented label="Arrange" options={ARRANGE} value={arrange} onChange={setArrange} />
                       <span className="mono dim" data-testid="xs-final" title={finalDir ?? undefined}>{finalDir}</span>
