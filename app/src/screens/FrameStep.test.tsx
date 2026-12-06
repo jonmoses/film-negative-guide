@@ -11,6 +11,7 @@ const open = async (rollId: string, frameId: string) => {
 
 beforeEach(async () => {
   resetMock();
+  localStorage.clear();
   await open("roll-1", "f1");
 });
 afterEach(() => {
@@ -19,6 +20,10 @@ afterEach(() => {
 });
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const openCorners = () => click("Corners");
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+const menuItem = (name: string) => within(screen.getByRole("menu")).getByRole("menuitem", { name });
+const menuToggle = (name: string) => within(screen.getByRole("menu")).getByRole("menuitemcheckbox", { name });
 const width = () => useStore.getState().roll!.frames[0].width;
 
 describe("FrameStep", () => {
@@ -38,6 +43,7 @@ describe("FrameStep", () => {
   it("saves a typed corner in scan pixels", async () => {
     const spy = vi.spyOn(mockApi, "setGeometry");
     render(<FrameStep />);
+    openCorners();
     const field = screen.getByRole("textbox", { name: "TL X" });
     expect(field).toHaveValue(String(Math.round(0.1 * width())));
     fireEvent.change(field, { target: { value: "1200" } });
@@ -52,6 +58,7 @@ describe("FrameStep", () => {
   it("nudges the selected corner with the arrow keys", async () => {
     const spy = vi.spyOn(mockApi, "setGeometry");
     render(<FrameStep />);
+    openCorners();
     click("TL");
     fireEvent.keyDown(window, { key: "ArrowRight" });
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
@@ -70,6 +77,7 @@ describe("FrameStep", () => {
   it("Tab cycles the selected corner", async () => {
     const spy = vi.spyOn(mockApi, "setGeometry");
     render(<FrameStep />);
+    openCorners();
     click("TL");
     fireEvent.keyDown(window, { key: "Tab" });
     fireEvent.keyDown(window, { key: "ArrowDown" });
@@ -132,9 +140,41 @@ describe("FrameStep", () => {
     await waitFor(() => expect(useStore.getState().history).toHaveLength(1));
     expect(useStore.getState().roll!.frames[0].geometry.flip_h).toBe(true);
     const spy = vi.spyOn(mockApi, "setGeometry");
-    click("↶ Undo");
+    click("Undo");
     await waitFor(() => expect(useStore.getState().roll!.frames[0].geometry.flip_h).toBe(false));
     expect(spy.mock.calls[spy.mock.calls.length - 1][2].flip_h).toBe(false);
+  });
+
+  it("keeps Loupe, Thirds, Re-detect, Re-detect all and Apply to all in the More menu", () => {
+    render(<FrameStep />);
+    const bar = screen.getByRole("toolbar", { name: "Frame tools" });
+    for (const name of [/Loupe/, /Thirds/, /Re-detect/, /Apply to all/]) expect(within(bar).queryByRole("button", { name })).toBeNull();
+    openMore();
+    expect(menuToggle("Loupe")).toHaveAttribute("aria-checked", "true");
+    expect(menuToggle("Thirds")).toHaveAttribute("aria-checked", "true");
+    expect(menuToggle("Zoom to 200%")).toHaveAttribute("aria-checked", "false");
+    for (const name of ["Re-detect", "Re-detect all", "Apply to all frames"]) expect(menuItem(name)).toBeInTheDocument();
+  });
+
+  it("starts with Corners closed", () => {
+    render(<FrameStep />);
+    expect(screen.getByRole("button", { name: "Corners" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("textbox", { name: "TL X" })).toBeNull();
+  });
+
+  it("D re-detects with the menu closed", async () => {
+    const spy = vi.spyOn(mockApi, "redetectFrame");
+    render(<FrameStep />);
+    fireEvent.keyDown(window, { key: "d" });
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1"));
+  });
+
+  it("Re-detect all from the menu re-detects every processed frame", async () => {
+    const spy = vi.spyOn(mockApi, "redetectFrame");
+    render(<FrameStep />);
+    openMore();
+    fireEvent.click(menuItem("Re-detect all"));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(11));
   });
 
   it("shows the result size", async () => {

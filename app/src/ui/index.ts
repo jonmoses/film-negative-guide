@@ -1,6 +1,7 @@
 export { TopBar, type TopBarProps, type Step } from "./TopBar";
 export { Toolbar, Segmented, ToggleButton, ToolButton, type SegmentedOption, type SegmentedProps, type ToggleButtonProps, type ToolButtonProps } from "./Toolbar";
-export { Panel, Section, KeyValue } from "./Panel";
+export { Panel, Section, KeyValue, sectionKey, type SectionProps } from "./Panel";
+export { Menu, type MenuItem, type MenuProps } from "./Menu";
 export { NumberField, type NumberFieldProps } from "./NumberField";
 export { Slider, type SliderProps } from "./Slider";
 export { ProgressRing } from "./ProgressRing";

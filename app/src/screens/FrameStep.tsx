@@ -3,8 +3,8 @@ import { api } from "../api";
 import type { Frame, Geometry, Id } from "../api";
 import { useStore } from "../store";
 import {
-  Filmstrip, KeyValue, NumberField, Panel, ProgressBar, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton,
-  Toolbar, TopBar,
+  Filmstrip, KeyValue, Menu, NumberField, Panel, ProgressBar, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton,
+  Toolbar, TopBar, sectionKey, type MenuItem,
 } from "../ui";
 import { formatEta } from "../lib/format";
 import { moveCorner, nudge } from "../lib/geometry";
@@ -21,8 +21,8 @@ const CORNERS = ["TL", "TR", "BR", "BL"];
 const ZOOMS: { value: Zoom; label: string }[] = [
   { value: "fit", label: "Fit" },
   { value: "1", label: "100%" },
-  { value: "2", label: "200%" },
 ];
+const ZOOM_LABELS: Record<Zoom, string> = { fit: "Fit", "1": "100%", "2": "200%" };
 
 const index2 = (i: number) => String(i + 1).padStart(2, "0");
 const isPending = (f: Frame) => f.width === 0;
@@ -357,6 +357,15 @@ export default function FrameStep() {
     void flush();
     goTo(s);
   };
+  const more: MenuItem[] = [
+    { kind: "toggle", label: "Loupe", hint: "L", checked: loupe, onSelect: () => setLoupe((v) => !v) },
+    { kind: "toggle", label: "Thirds", hint: "G", checked: thirds, onSelect: () => setThirds((v) => !v) },
+    { kind: "toggle", label: "Zoom to 200%", checked: zoom === "2", onSelect: () => setZoom((z) => (z === "2" ? "fit" : "2")) },
+    { kind: "separator" },
+    { label: "Re-detect", hint: "D", onSelect: () => void redetect(), disabled: !ready },
+    { label: "Re-detect all", onSelect: () => void redetectAll() },
+    { label: "Apply to all frames", onSelect: () => void applyToAll(), disabled: !ready },
+  ];
 
   return (
     <div className="fs">
@@ -366,25 +375,23 @@ export default function FrameStep() {
         step="frame"
         onStep={leaving}
         right={
-          <button type="button" className="pill" onClick={() => { void flush(); goTo("library"); }}>
+          <button type="button" className="tool quiet" onClick={() => { void flush(); goTo("library"); }}>
             Library
           </button>
         }
       />
       <Toolbar label="Frame tools">
         <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
-        <ToggleButton pressed={loupe} onChange={setLoupe} hint="L">Loupe</ToggleButton>
-        <ToggleButton pressed={thirds} onChange={setThirds} hint="G">Thirds</ToggleButton>
         <ToggleButton pressed={showResult} onChange={setShowResult} hint="P">Show result</ToggleButton>
         <span className="spacer" />
         <span className="mono dim">
           {counts.auto} auto · {counts.review} need review · {counts.confirmed} confirmed
         </span>
         <span className="spacer" />
-        <ToolButton onClick={() => void doUndo()}>↶ Undo</ToolButton>
-        <ToolButton hint="D" onClick={() => void redetect()} disabled={!ready}>Re-detect</ToolButton>
-        <ToolButton onClick={() => void redetectAll()}>Re-detect all</ToolButton>
-        <ToolButton onClick={() => void applyToAll()} disabled={!ready}>Apply to all frames</ToolButton>
+        <ToolButton className="quiet" onClick={() => void doUndo()}>
+          <span aria-hidden="true">↶ </span>Undo
+        </ToolButton>
+        <Menu items={more} />
       </Toolbar>
       <div className="fs-body">
         <Panel side="left">
@@ -456,7 +463,8 @@ export default function FrameStep() {
               ]}
             />
           </Section>
-          <Section title="Corners (px)" aside="arrow keys nudge">
+          <Section title="Corners" aside="px" collapsible defaultOpen={false} storageKey={sectionKey("frame", "Corners")}>
+            <p className="fs-hint">Arrow keys nudge the selected corner; Tab moves to the next.</p>
             <table className="fs-corners">
               <thead>
                 <tr><th /><th>X</th><th>Y</th></tr>
@@ -564,7 +572,7 @@ export default function FrameStep() {
       />
       <StatusBar
         left={[
-          `${ZOOMS.find((z) => z.value === zoom)!.label} · ${frame ? `${frame.width} × ${frame.height}` : "—"} px`,
+          `${ZOOM_LABELS[zoom]} · ${frame ? `${frame.width} × ${frame.height}` : "—"} px`,
           corner !== null ? `Corner ${CORNERS[corner]} selected` : "No corner selected",
         ]}
         right={["Tab next corner", "arrows 1 px · ⇧ 10 px", "Esc clear corner", "↵ confirm"]}

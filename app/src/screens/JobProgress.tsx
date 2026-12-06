@@ -48,8 +48,8 @@ export function JobProgress({ title, sub, events, rollId, onCancel }: JobProgres
   let big: string;
   let unit = "";
   if (shown === null) big = "Estimating…";
-  else if (shown >= 90_000) { big = String(Math.round(shown / 60_000)); unit = "MINUTES LEFT"; }
-  else { big = String(Math.round(shown / 1000)); unit = "SECONDS LEFT"; }
+  else if (shown >= 90_000) { big = String(Math.round(shown / 60_000)); unit = "minutes left"; }
+  else { big = String(Math.round(shown / 1000)); unit = "seconds left"; }
 
   const cancel = () => {
     if (canceling) return;
@@ -62,7 +62,8 @@ export function JobProgress({ title, sub, events, rollId, onCancel }: JobProgres
       <div className="job-top">
         <span className="job-title">{title}</span>
         <span className="job-sub">{sub}</span>
-        <button className="job-pill" onClick={cancel}>{canceling ? "Canceling…" : "CANCEL"}</button>
+        <span className="spacer" />
+        <button className="tool" onClick={cancel}>{canceling ? "Canceling…" : "Cancel"}</button>
       </div>
       <div className="job-body">
         <div>
@@ -82,7 +83,7 @@ export function JobProgress({ title, sub, events, rollId, onCancel }: JobProgres
           </div>
         </div>
         <div className="job-main">
-          <div className="job-big">{big}{unit && <small>{unit}</small>}</div>
+          <div className={shown === null ? "job-big est" : "job-big"}>{big}{unit && <small>{unit}</small>}</div>
           <div className="job-count">Frame {done} of {total}</div>
           <div className="job-files">
             {visible.map((r) => {

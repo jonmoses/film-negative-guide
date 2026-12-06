@@ -59,10 +59,10 @@ export function PointsTable({ view, blackTrim, whiteTrim, onCommit }: PointsTabl
       <thead>
         <tr>
           <th />
-          <th>BLACK</th>
-          <th>WHITE</th>
-          <th>CLIP ▼</th>
-          <th>CLIP ▲</th>
+          <th>Black</th>
+          <th>White</th>
+          <th>Clip ▼</th>
+          <th>Clip ▲</th>
         </tr>
       </thead>
       <tbody>
