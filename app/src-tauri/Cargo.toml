@@ -23,6 +23,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 fng-engine = { path = "../../crates/fng-engine" }
 fng-library = { path = "../../crates/fng-library" }
+fng-orient = { path = "../../crates/fng-orient" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rayon = "1"
