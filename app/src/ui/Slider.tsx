@@ -27,13 +27,18 @@ export interface SliderProps {
   onCommit: (value: number) => void;
 }
 
+/** Share of the range covered by dragging one track width: slow enough to fine tune. */
+export const DRAG_SPEED = 0.35;
+/** The same with Shift held. */
+export const FINE_SPEED = 0.07;
+
 interface Drag { id: number; x: number; value: number; shift: boolean; width: number }
 
 /**
  * Label, range input with a tick at `neutral`, a read-only value readout and an
  * optional note. Values are never typed.
- * Double-click resets to `neutral`; holding Shift while dragging moves at one
- * tenth the speed. `onChange` fires while dragging, `onCommit` on release.
+ * Double-click resets to `neutral`. A drag starts from the current value and
+ * moves at about a third of the pointer's speed; Shift makes it five times finer. `onChange` fires while dragging, `onCommit` on release.
  */
 export function Slider({ label, value, min, max, step, decimals = 0, neutral, note, suffix, signed = false, onChange, onCommit }: SliderProps) {
   const id = useId();
@@ -58,12 +63,8 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
     e.preventDefault();
     e.currentTarget.focus();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    let start = value;
-    if (!e.shiftKey) {
-      start = snap(min + ((e.clientX - rect.left) / rect.width) * (max - min));
-      emit(start);
-    }
-    drag.current = { id: e.pointerId, x: e.clientX, value: start, shift: e.shiftKey, width: rect.width };
+    // A press never jumps the value to the pointer: every drag starts from the current value.
+    drag.current = { id: e.pointerId, x: e.clientX, value, shift: e.shiftKey, width: rect.width };
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLInputElement>) => {
@@ -74,7 +75,7 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
       drag.current = { ...d, x: e.clientX, value: live.current, shift: e.shiftKey };
       return;
     }
-    const speed = d.shift ? 0.1 : 1;
+    const speed = d.shift ? FINE_SPEED : DRAG_SPEED;
     emit(snap(d.value + ((e.clientX - d.x) / d.width) * (max - min) * speed));
   };
 

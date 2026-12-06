@@ -175,3 +175,21 @@ describe("Section", () => {
     expect(screen.queryByText("content")).toBeNull();
   });
 });
+
+describe("Slider drag speed", () => {
+  it("starts from the current value and covers about a third of the range per track width", () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    render(<Slider label="Tint" value={10} min={-100} max={100} step={1} neutral={0} onChange={onChange} onCommit={onCommit} />);
+    const range = screen.getByRole("slider", { name: "Tint" });
+    range.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 10, right: 100, bottom: 10, x: 0, y: 0, toJSON: () => ({}) });
+    // Pressing at the far right end does not jump the value there.
+    fireEvent.pointerDown(range, { pointerId: 1, button: 0, clientX: 95 });
+    expect(onChange).not.toHaveBeenCalled();
+    // 20px on a 100px track is 20% of the pointer range, times 0.35: 7% of 200 = 14.
+    fireEvent.pointerMove(range, { pointerId: 1, clientX: 115 });
+    expect(onChange).toHaveBeenLastCalledWith(24);
+    fireEvent.pointerUp(range, { pointerId: 1, clientX: 115 });
+    expect(onCommit).toHaveBeenCalledWith(24);
+  });
+});
