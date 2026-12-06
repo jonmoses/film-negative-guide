@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use fng_engine::{Adjust, ExportPreset, Geometry, Tuning};
-use fng_library::{ImportResult, ImportTarget, Roll, RollSummary, Settings};
+use fng_library::{ImportResult, ImportTarget, Roll, RollInfo, RollSummary, Settings};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -36,8 +36,8 @@ pub async fn get_roll(app: AppHandle, roll_id: String) -> Result<Roll, String> {
 }
 
 #[tauri::command]
-pub async fn rename_roll(app: AppHandle, roll_id: String, name: String, film_stock: String) -> Result<Roll, String> {
-    blocking(app, move |st, _| pipeline::rename_roll(st, &roll_id, &name, &film_stock)).await
+pub async fn set_roll_info(app: AppHandle, roll_id: String, info: RollInfo) -> Result<Roll, String> {
+    blocking(app, move |st, _| pipeline::set_roll_info(st, &roll_id, &info)).await
 }
 
 #[tauri::command]

@@ -13,7 +13,7 @@ use fng_engine::export::{encode, export_name, resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::detect_frame;
 use fng_engine::warp::{extract_frame, Interp};
 use fng_engine::{Adjust, ExportFormat, ExportPreset, FrameStatus, Geometry, Image16};
-use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollSummary};
+use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollInfo, RollSummary};
 use serde::{Deserialize, Serialize};
 
 pub use crate::state::{
@@ -235,9 +235,9 @@ pub fn get_roll(state: &AppState, roll_id: &str) -> Result<Roll, String> {
     state.library().load_roll(roll_id).map_err(s)
 }
 
-pub fn rename_roll(state: &AppState, roll_id: &str, name: &str, film_stock: &str) -> Result<Roll, String> {
+pub fn set_roll_info(state: &AppState, roll_id: &str, info: &RollInfo) -> Result<Roll, String> {
     let _rolls = lock(&state.rolls);
-    state.library().rename_roll(roll_id, name, film_stock).map_err(s)
+    state.library().set_roll_info(roll_id, info).map_err(s)
 }
 
 const IMPORT_BUSY: &str = "An import is already running";

@@ -71,6 +71,9 @@ fn empty_loose() -> Roll {
         kind: RollKind::Loose,
         name: LOOSE_NAME.to_string(),
         film_stock: String::new(),
+        iso: None,
+        shot_on: None,
+        dev_notes: String::new(),
         created_at: chrono::Utc::now().to_rfc3339(),
         adjust: Adjust::default(),
         frames: Vec::new(),
@@ -115,6 +118,9 @@ fn summary(roll: &Roll, dir: &Path) -> RollSummary {
         disk_bytes,
         cover_frame_ids,
         scanned_at,
+        iso: roll.iso,
+        shot_on: roll.shot_on.clone(),
+        dev_notes: roll.dev_notes.clone(),
     }
 }
 
@@ -181,13 +187,18 @@ impl Library {
         write_roll(&dir, roll)
     }
 
-    pub fn rename_roll(&self, roll_id: &str, name: &str, film_stock: &str) -> Result<Roll, LibraryError> {
+    /// Replaces the roll's labels. The folder keeps its name.
+    pub fn set_roll_info(&self, roll_id: &str, info: &RollInfo) -> Result<Roll, LibraryError> {
         if roll_id == LOOSE_ID {
-            return Err(LibraryError::Invalid("Loose Frames cannot be renamed".to_string()));
+            return Err(LibraryError::Invalid("Loose Frames have no roll details".to_string()));
         }
+        let info = info.validated()?;
         let mut roll = self.load_roll(roll_id)?;
-        roll.name = name.to_string();
-        roll.film_stock = film_stock.to_string();
+        roll.name = info.name;
+        roll.film_stock = info.film_stock;
+        roll.iso = info.iso;
+        roll.shot_on = info.shot_on;
+        roll.dev_notes = info.dev_notes;
         self.save_roll(&roll)?;
         Ok(roll)
     }
@@ -228,7 +239,8 @@ impl Library {
 
         let (dir, mut roll) = match target {
             ImportTarget::Loose => (self.loose_dir(), self.load_roll(LOOSE_ID)?),
-            ImportTarget::Roll { name, film_stock } => {
+            ImportTarget::Roll { name, film_stock, iso, shot_on, dev_notes } => {
+                let (iso, shot_on, dev_notes) = validate_labels(*iso, shot_on.as_deref(), dev_notes)?;
                 if accepted.is_empty() {
                     return Err(LibraryError::Invalid("No supported files to import".to_string()));
                 }
@@ -245,7 +257,10 @@ impl Library {
                     id: uuid::Uuid::new_v4().to_string(),
                     kind: RollKind::Roll,
                     name: display,
-                    film_stock: film_stock.clone(),
+                    film_stock: film_stock.trim().to_string(),
+                    iso,
+                    shot_on,
+                    dev_notes,
                     created_at: chrono::Utc::now().to_rfc3339(),
                     adjust: Adjust::default(),
                     frames: Vec::new(),

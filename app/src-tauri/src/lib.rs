@@ -17,7 +17,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_rolls,
             commands::get_roll,
-            commands::rename_roll,
+            commands::set_roll_info,
             commands::import_files,
             commands::process_pending,
             commands::cancel_job,

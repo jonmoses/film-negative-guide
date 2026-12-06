@@ -62,7 +62,7 @@ fn setup() -> Env {
 }
 
 fn roll_t(env: &Env) -> fng_library::ImportResult {
-    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
+    let target = ImportTarget::roll("T", "Test");
     import_pipeline(&env.state, &env.sources, &target, |_| {}).unwrap()
 }
 
@@ -81,7 +81,7 @@ fn roll_json(env: &Env) -> fng_library::Roll {
 }
 
 fn target_t() -> ImportTarget {
-    ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() }
+    ImportTarget::roll("T", "Test")
 }
 
 #[test]
@@ -607,7 +607,8 @@ fn export_roll_folder_name_is_one_safe_folder_and_never_overwrites() {
     let env = setup();
     let r = roll_t(&env);
     let rid = r.roll.id.clone();
-    rename_roll(&env.state, &rid, "A/B: C", "").unwrap();
+    let info = fng_library::RollInfo { name: "A/B: C".into(), ..Default::default() };
+    set_roll_info(&env.state, &rid, &info).unwrap();
     let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
     let chosen = env.dir.path().join("chosen");
     let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), Some(chosen.clone()), true, |_| {}).unwrap();
@@ -617,4 +618,28 @@ fn export_roll_folder_name_is_one_safe_folder_and_never_overwrites() {
     assert_eq!(again.files, vec!["a-2.jpg".to_string(), "b-2.jpg".to_string()]);
     assert_eq!(sorted_dir(&chosen.join("A-B- C")), vec!["a-2.jpg", "a.jpg", "b-2.jpg", "b.jpg"]);
     assert_eq!(roll_folder_name("  "), "Roll");
+}
+
+#[test]
+fn set_roll_info_updates_roll_and_summary_and_refuses_bad_labels() {
+    let env = setup();
+    let rid = roll_t(&env).roll.id;
+    let info = fng_library::RollInfo {
+        name: "Harbor".into(),
+        film_stock: "Portra 400".into(),
+        iso: Some(400),
+        shot_on: Some("2026-10-03".into()),
+        dev_notes: "Pushed one stop".into(),
+    };
+    let roll = set_roll_info(&env.state, &rid, &info).unwrap();
+    assert_eq!((roll.name.as_str(), roll.iso, roll.shot_on.as_deref()), ("Harbor", Some(400), Some("2026-10-03")));
+    assert_eq!(roll_json(&env).dev_notes, "Pushed one stop");
+    let s = list_rolls(&env.state).unwrap().into_iter().find(|s| s.id == rid).unwrap();
+    assert_eq!((s.name.as_str(), s.film_stock.as_str(), s.iso), ("Harbor", "Portra 400", Some(400)));
+    assert_eq!(s.dev_notes, "Pushed one stop");
+    let empty = fng_library::RollInfo { name: " ".into(), ..info.clone() };
+    assert_eq!(set_roll_info(&env.state, &rid, &empty).unwrap_err(), "Roll title is required");
+    let bad_date = fng_library::RollInfo { shot_on: Some("tomorrow".into()), ..info };
+    assert!(set_roll_info(&env.state, &rid, &bad_date).is_err());
+    assert_eq!(get_roll(&env.state, &rid).unwrap().name, "Harbor");
 }

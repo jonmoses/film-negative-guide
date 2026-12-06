@@ -52,7 +52,7 @@ fn setup() -> Env {
         write_scan(s);
     }
     let state = AppState::new(settings_path).unwrap();
-    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
+    let target = ImportTarget::roll("T", "Test");
     let roll = import_pipeline(&state, &sources, &target, |_| {}).unwrap().roll;
     Env { _dir: dir, state, roll }
 }

@@ -30,7 +30,7 @@ fn import_and_export_samples_in_time() {
     let state = AppState::new(settings_path).unwrap();
 
     let frame_ms = Mutex::new(Vec::new());
-    let target = ImportTarget::Roll { name: "Speed".into(), film_stock: "Samples".into() };
+    let target = ImportTarget::roll("Speed", "Samples");
     let start = Instant::now();
     let result = import_pipeline(&state, &paths, &target, |p| {
         if let Some(ms) = p.frame_ms {
