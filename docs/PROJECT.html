@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film Negative Guide (FNG)</title>
+<style>
+:root{--bg:#fff;--fg:#1b1b1b;--muted:#6b6b6b;--line:#d9d9d9;--accent:#1f7a4d;--code:#f4f4f4}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#e8e8e8;--muted:#9a9a9a;--line:#333;--accent:#5fc08c;--code:#1d1d1d}}
+body{margin:0;padding:1rem;font:16px/1.55 system-ui,-apple-system,sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:64rem;margin:0 auto}
+header{border-bottom:1px solid var(--line);margin-bottom:1.5rem;padding-bottom:.75rem}
+h1{font-size:1.8rem;margin:.2rem 0}h2{font-size:1.3rem;margin:2.2rem 0 .6rem;padding-top:.4rem;border-top:1px solid var(--line)}h3{font-size:1.05rem;margin:1.4rem 0 .4rem}
+.meta{color:var(--muted);font-size:.9rem}
+nav{font-size:.9rem;color:var(--muted)}nav a{margin-right:.8rem;color:var(--accent);text-decoration:none}
+table{border-collapse:collapse;width:100%;margin:.8rem 0;font-size:.93rem}th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}th{background:var(--code)}
+pre{background:var(--code);padding:.75rem;overflow-x:auto;font-size:.86rem;line-height:1.4}code{font-size:.9em}
+pre.mermaid{background:transparent;padding:0}
+figure{margin:1.2rem 0}figcaption{color:var(--muted);font-size:.9rem;margin-top:.3rem}
+ol li,ul li{margin:.25rem 0}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>Film Negative Guide (FNG)</h1>
+<p class="meta">What this project is. Rewritten by ship; never appended.</p>
+
+<section id="purpose">
+<h2>Purpose</h2>
+<p>Film Negative Guide is a desktop app that turns scans of film negatives into finished pictures. It is for people who scan film at home with a camera and macro lens or a film scanner. It imports camera RAW, TIFF, JPEG and PNG scans by the roll, finds each frame, converts it with per-channel histogram levels, and exports. It is meant to become a commercial product; this first build runs on macOS.</p>
+</section>
+
+<section id="architecture">
+<h2>Architecture</h2>
+<figure>
+<pre class="mermaid">
+flowchart LR
+  subgraph app["app/ (Tauri 2 window)"]
+    UI["React screens&lt;br/&gt;Library, Import, FrameStep,&lt;br/&gt;ColorStep, ExportStep"]
+    API["app/src/api&lt;br/&gt;Api interface, tauri.ts, mock.ts"]
+    CMD["app/src-tauri (fng-app)&lt;br/&gt;commands.rs, state.rs, pipeline.rs"]
+  end
+  subgraph crates
+    ENG["fng-engine&lt;br/&gt;decode, frame, warp,&lt;br/&gt;analyze, convert, export"]
+    LIB["fng-library&lt;br/&gt;config, model, store, import"]
+    CLI["fng-cli&lt;br/&gt;fng detect / convert / batch"]
+  end
+  RAW["LibRaw 0.22&lt;br/&gt;(raw_shim.cpp)"]
+  DISK[("~/Pictures/Film Negative Guide&lt;br/&gt;Rolls/, Frames/, .cache/")]
+  UI --&gt;|1| API --&gt;|2| CMD
+  CMD --&gt;|3| LIB --&gt;|4| DISK
+  CMD --&gt;|5| ENG --&gt;|6| RAW
+  CLI --&gt;|7| ENG
+</pre>
+<figcaption>Figure 1. How the app, the crates and the library folder connect. (1) Screens call only the `Api` interface, never Tauri directly. (2) `tauri.ts` turns each `Api` method into one `invoke` of the command with the same snake_case name. (3) Commands read and write rolls through `fng-library`. (4) The library owns every file under the library root. (5) Commands call the engine for decoding, frame detection, preview rendering and export. (6) The engine decodes camera RAW through a C++ shim over LibRaw. (7) The CLI runs the engine over a folder of samples, for checking results without the app.</figcaption>
+</figure>
+</section>
+
+<section id="components">
+<h2>Components</h2>
+<table><tr><th>Component</th><th>Responsibility</th><th>Depends on</th></tr><tr><td><code>fng-engine</code></td><td>Shared types; decode any input to 16-bit RGB; detect frame corners; perspective warp; histogram analysis; negative-to-positive conversion; encode exports</td><td>LibRaw (system), <code>image</code>, <code>rayon</code></td></tr><tr><td><code>fng-library</code></td><td>Config file; roll and frame records; <code>roll.json</code> storage; copying originals into the library</td><td><code>fng-engine</code> (types only)</td></tr><tr><td><code>fng-cli</code></td><td><code>fng</code> binary for sample runs</td><td><code>fng-engine</code></td></tr><tr><td><code>app/src</code></td><td>React UI in the three-step layout: Frame, Color, Export</td><td><code>Api</code> interface</td></tr><tr><td><code>app/src/api</code></td><td>The <code>Api</code> contract, its Tauri implementation and an in-memory mock</td><td>none</td></tr><tr><td><code>fng-app</code> (<code>app/src-tauri</code>)</td><td>Tauri commands, in-memory caches, import and export pipelines</td><td><code>fng-engine</code>, <code>fng-library</code></td></tr></table>
+</section>
+
+<section id="talk">
+<h2>How the pieces talk</h2>
+<p>Screens call only the <code>Api</code> interface in <code>app/src/api/types.ts</code>; <code>tauri.ts</code> turns each method into one Tauri command of the same name in snake_case, and <code>mock.ts</code> stands in for it in tests. The commands in <code>app/src-tauri</code> read and write rolls through <code>fng-library</code>, which owns every file under the library root (<code>Rolls/&lt;name&gt;/roll.json</code>, <code>Originals/</code>, <code>Exports/</code>, <code>Frames/</code> for loose frames, <code>.cache/</code> for proxies), and call <code>fng-engine</code> to decode, find the frame, render previews and export. The engine works on gamma-encoded 16-bit RGB for every input; RAW goes through a C++ shim over LibRaw. Previews are rendered in Rust from a cached proxy (long edge 1600) and sent to the window as JPEG bytes, so preview and export share one code path. A frame's effective color settings are the roll's settings plus the frame's offsets. The <code>fng</code> command-line tool runs the engine over a folder of scans and writes outlines and a contact sheet.</p>
+</section>
+
+<section id="pointers">
+<h2>Pointers</h2>
+<table><tr><th>What</th><th>Where</th></tr>
+<tr><td>What is in flight</td><td>docs/NOW.md</td></tr>
+<tr><td>Follow-ups and parked items</td><td>docs/BACKLOG.md</td></tr>
+<tr><td>Binding rules</td><td>CLAUDE.md</td></tr></table>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+mermaid.initialize({startOnLoad:true,suppressErrorRendering:true,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'neutral'});
+</script>
+</body>
+</html>
