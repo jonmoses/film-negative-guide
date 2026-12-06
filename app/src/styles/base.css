@@ -119,9 +119,9 @@ kbd { font: 500 11px var(--font-mono); border: 1px solid var(--edge); border-rad
 /* The window's own bar: the macOS close, minimize and zoom buttons sit in its left 76px. */
 .titlebar { flex: none; height: 28px; padding: 0 76px; display: flex; align-items: center; justify-content: center; background: #080404; border-bottom: 1px solid var(--line); font: 500 11px var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); user-select: none; -webkit-user-select: none; cursor: default; position: relative; z-index: 3; }
 .app-screen { flex: 1; min-height: 0; position: relative; }
-button:not([class]) { font: 400 11.5px var(--font-mono); background: transparent; border: 1px solid #4a1d15; border-radius: 5px; padding: 3px 10px; color: #e3bdb1; cursor: pointer; white-space: nowrap; }
-button:not([class]):hover { border-color: var(--red); color: #ffd9cc; }
-button:not([class]):disabled { opacity: .4; cursor: default; }
+.lib-foot button:not([class]) { font: 400 11.5px var(--font-mono); background: transparent; border: 1px solid #4a1d15; border-radius: 5px; padding: 3px 10px; color: #e3bdb1; cursor: pointer; white-space: nowrap; }
+.lib-foot button:not([class]):hover { border-color: var(--red); color: #ffd9cc; }
+.lib-foot button:not([class]):disabled { opacity: .4; cursor: default; }
 button { font: inherit; color: inherit; }
 button.primary { font: italic 600 15px var(--font-serif); background: var(--red); color: #1a0603; border: 0; padding: 5px 16px; border-radius: 20px; box-shadow: 0 0 14px rgba(255, 74, 42, .5); cursor: pointer; white-space: nowrap; }
 button.primary:disabled { opacity: .4; cursor: default; box-shadow: none; }
