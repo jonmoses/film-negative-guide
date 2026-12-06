@@ -4,106 +4,143 @@ import { mockApi, resetMock } from "../api/mock";
 import { useStore, initialState } from "../store";
 import FrameStep from "./FrameStep";
 
+const open = async (rollId: string, frameId: string) => {
+  const roll = await mockApi.getRoll(rollId);
+  useStore.setState({ ...initialState, screen: "frame", roll, selectedFrameId: frameId });
+};
+
 beforeEach(async () => {
   resetMock();
-  const roll = await mockApi.getRoll("roll-1");
-  useStore.setState({ ...initialState, screen: "frame", roll, selectedFrameId: "f1" });
+  await open("roll-1", "f1");
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const width = () => useStore.getState().roll!.frames[0].width;
 
 describe("FrameStep", () => {
-  it("shows summary and needs-review state", () => {
+  it("lists every frame with its status and the count line", () => {
     render(<FrameStep />);
-    expect(screen.getByText("Frame found on 9 of 11")).toBeInTheDocument();
-    expect(screen.queryByText(/Could not find this frame reliably/)).not.toBeInTheDocument();
-    const thumb = screen.getByRole("button", { name: "_DSF0003.RAF" });
-    expect(within(thumb).getByText("Check")).toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: "_DSF0001.RAF" })).queryByText("Check")).not.toBeInTheDocument();
-    fireEvent.click(thumb);
-    expect(
-      screen.getByText("Could not find this frame reliably. Drag the corners to the edges of the picture."),
-    ).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Frame list" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(11);
+    expect(within(rows[0]).getByText("01")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Auto")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("0.90")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Needs review")).toBeInTheDocument();
+    expect(within(rows[7]).getByText("Needs review")).toBeInTheDocument();
+    expect(screen.getByText("9 auto · 2 need review · 0 confirmed")).toBeInTheDocument();
   });
 
-  it("rotates right in steps of 90", async () => {
+  it("saves a typed corner in scan pixels", async () => {
     const spy = vi.spyOn(mockApi, "setGeometry");
     render(<FrameStep />);
-    click("Rotate right");
+    const field = screen.getByRole("textbox", { name: "TL X" });
+    expect(field).toHaveValue(String(Math.round(0.1 * width())));
+    fireEvent.change(field, { target: { value: "1200" } });
+    fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
     expect(spy.mock.calls[0][0]).toBe("roll-1");
     expect(spy.mock.calls[0][1]).toBe("f1");
+    expect(spy.mock.calls[0][2].corners[0][0]).toBe(1200 / width());
+    expect(useStore.getState().history[useStore.getState().history.length - 1]?.label).toBe("Frame 01 · Corner TL");
+  });
+
+  it("nudges the selected corner with the arrow keys", async () => {
+    const spy = vi.spyOn(mockApi, "setGeometry");
+    render(<FrameStep />);
+    click("TL");
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(spy.mock.calls[0][2].corners[0][0]).toBeCloseTo(0.1 + 1 / width(), 12);
+    expect(spy.mock.calls[0][2].corners[0][1]).toBeCloseTo(0.1, 12);
+    fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(spy.mock.calls[1][2].corners[0][0]).toBeCloseTo(0.1 + 11 / width(), 12);
+    // A corner is selected, so the frame does not change.
+    expect(useStore.getState().selectedFrameId).toBe("f1");
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(useStore.getState().selectedFrameId).toBe("f2");
+  });
+
+  it("Tab cycles the selected corner", async () => {
+    const spy = vi.spyOn(mockApi, "setGeometry");
+    render(<FrameStep />);
+    click("TL");
+    fireEvent.keyDown(window, { key: "Tab" });
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(spy.mock.calls[0][2].corners[1][1]).toBeCloseTo(0.1 + 1 / useStore.getState().roll!.frames[0].height, 12);
+  });
+
+  it("rotates and flips", async () => {
+    const spy = vi.spyOn(mockApi, "setGeometry");
+    render(<FrameStep />);
+    click("⟳ 90°");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
     expect(spy.mock.calls[0][2].rotation).toBe(90);
-    expect(spy.mock.calls[0][2].status).toBe("confirmed");
-    click("Rotate right");
-    click("Rotate right");
+    click("⟳ 90°");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(spy.mock.calls[1][2].rotation).toBe(180);
+    click("Flip ↕");
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
-    expect(spy.mock.calls[2][2].rotation).toBe(270);
-    click("Rotate right");
-    await waitFor(() => expect(spy).toHaveBeenCalledTimes(4));
-    expect(spy.mock.calls[3][2].rotation).toBe(0);
-    expect(useStore.getState().roll?.frames[0].geometry.status).toBe("confirmed");
+    expect(spy.mock.calls[2][2].flip_v).toBe(true);
   });
 
-  it("fits the rotated scan in the corner editor", async () => {
-    const frame = useStore.getState().roll!.frames[0];
-    const aspect = frame.width === 0 ? 1.5 : frame.width / frame.height;
+  it("confirms and moves to the next frame", async () => {
+    const spy = vi.spyOn(mockApi, "setGeometry");
+    render(<FrameStep />);
+    click("Confirm · next frame");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(spy.mock.calls[0][1]).toBe("f1");
+    expect(spy.mock.calls[0][2].status).toBe("confirmed");
+    expect(useStore.getState().selectedFrameId).toBe("f2");
+    expect(screen.getByText("8 auto · 2 need review · 1 confirmed")).toBeInTheDocument();
+  });
+
+  it("goes to Color after confirming the last frame", async () => {
+    await open("roll-1", "f11");
+    render(<FrameStep />);
+    click("Confirm · next frame");
+    await waitFor(() => expect(useStore.getState().screen).toBe("color"));
+  });
+
+  it("offers Resume for a roll with pending frames", async () => {
+    await open("roll-3", "f48");
+    const spy = vi.spyOn(mockApi, "processPending");
+    render(<FrameStep />);
+    expect(screen.getByText("3 scans are not processed yet")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Frame list" })).getAllByText("Not processed")).toHaveLength(3);
+    click("Resume");
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-3", expect.any(Function)));
+    await waitFor(() => expect(screen.queryByText(/scans are not processed yet/)).not.toBeInTheDocument(), { timeout: 3000 });
+  });
+
+  it("shows no editor for a pending frame", async () => {
+    await open("roll-3", "f59");
     const { container } = render(<FrameStep />);
-    const svg = () => container.querySelector("svg.corner-editor")!;
-    const box = () => svg().getAttribute("viewBox")!.split(" ").map(Number);
-    expect(box()).toEqual([0, 0, aspect, 1]);
-    click("Rotate right");
-    await waitFor(() => expect(box()[2]).toBeCloseTo(1));
-    expect(box()[3]).toBeCloseTo(aspect);
-    // Centered on the scan's center (aspect / 2, 0.5).
-    expect(box()[0] + box()[2] / 2).toBeCloseTo(aspect / 2);
-    expect(box()[1] + box()[3] / 2).toBeCloseTo(0.5);
-    click("Rotate right");
-    await waitFor(() => expect(box()).toEqual([0, 0, aspect, 1]));
+    expect(container.querySelector("svg.corner-editor")).toBeNull();
   });
 
-  it("flips", async () => {
+  it("undoes a change", async () => {
+    render(<FrameStep />);
+    click("Flip ↔");
+    await waitFor(() => expect(useStore.getState().history).toHaveLength(1));
+    expect(useStore.getState().roll!.frames[0].geometry.flip_h).toBe(true);
     const spy = vi.spyOn(mockApi, "setGeometry");
-    render(<FrameStep />);
-    click("Flip");
-    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
-    expect(spy.mock.calls[0][2].flip_h).toBe(true);
+    click("↶ Undo");
+    await waitFor(() => expect(useStore.getState().roll!.frames[0].geometry.flip_h).toBe(false));
+    expect(spy.mock.calls[spy.mock.calls.length - 1][2].flip_h).toBe(false);
   });
 
-  it("moves a corner with the keyboard", async () => {
-    const spy = vi.spyOn(mockApi, "setGeometry");
+  it("shows the result size", async () => {
     render(<FrameStep />);
-    const handle = screen.getByRole("slider", { name: "Top left corner" });
-    handle.focus();
-    fireEvent.keyDown(handle, { key: "ArrowRight" });
-    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
-    const g = spy.mock.calls[0][2];
-    expect(g.corners[0][0]).toBeCloseTo(0.102, 10);
-    expect(g.corners[0][1]).toBeCloseTo(0.1, 10);
-    expect(g.status).toBe("confirmed");
-  });
-
-  it("finds the frame again", async () => {
-    const back = { corners: [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]], inset: 0.02, rotation: 0, flip_h: false, status: "auto", confidence: 0.5 } as const;
-    const spy = vi.spyOn(mockApi, "redetectFrame").mockResolvedValue(structuredClone(back) as never);
-    render(<FrameStep />);
-    click("Find frame again");
-    await waitFor(() => expect(useStore.getState().roll?.frames[0].geometry).toEqual(back));
-    expect(spy).toHaveBeenCalledWith("roll-1", "f1");
-  });
-
-  it("applies corners to all frames", async () => {
-    const spy = vi.spyOn(mockApi, "applyGeometryToRoll");
-    render(<FrameStep />);
-    click("Use these corners for all frames");
-    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1"));
-    await waitFor(() => expect(useStore.getState().roll?.frames[2].geometry.status).toBe("auto"));
-  });
-
-  it("goes to color", () => {
-    render(<FrameStep />);
-    click("Next: Color");
-    expect(useStore.getState().screen).toBe("color");
+    await waitFor(() => expect(screen.getByText("6059 × 4039 px")).toBeInTheDocument());
+    expect(screen.getByText("1.50")).toBeInTheDocument();
+    expect(screen.getByText("24.5")).toBeInTheDocument();
   });
 });

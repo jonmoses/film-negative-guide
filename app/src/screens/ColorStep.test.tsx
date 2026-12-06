@@ -1,132 +1,173 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup, act } from "@testing-library/react";
 import { mockApi, resetMock } from "../api/mock";
-import type { Adjust, AdjustOverride } from "../api";
+import type { Adjust, AdjustOverride, ViewRequest } from "../api";
 import { useStore, initialState } from "../store";
 import ColorStep from "./ColorStep";
 
 beforeEach(async () => {
   resetMock();
   const roll = await mockApi.getRoll("roll-1");
-  useStore.setState({ ...initialState, screen: "color", roll, selectedFrameId: "f1" });
+  useStore.setState({ ...initialState, screen: "color", roll, selectedFrameId: "f1", selectedIds: ["f1"] });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const slider = (name: string) => screen.getByRole("slider", { name });
-const change = (name: string, value: number) => fireEvent.change(slider(name), { target: { value: String(value) } });
-const commit = (name: string) => fireEvent.keyUp(slider(name), { key: "ArrowRight" });
 const zero: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const field = (name: string) => screen.getByRole("textbox", { name });
+const type = (name: string, value: string) => {
+  fireEvent.change(field(name), { target: { value } });
+  fireEvent.keyDown(field(name), { key: "Enter" });
+};
+const lastOf = <T,>(a: T[]): T => a[a.length - 1];
+const views = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => c[2] as ViewRequest);
 
 describe("ColorStep", () => {
-  it("starts on Whole roll and saves roll adjustments on commit", async () => {
-    const spy = vi.spyOn(mockApi, "setRollAdjust");
-    render(<ColorStep />);
-    expect(screen.getByRole("button", { name: "Whole roll" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "This frame" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("Roll adjustments")).toBeInTheDocument();
-    expect(screen.getByText("These apply to every frame on the roll. Set them first.")).toBeInTheDocument();
-    change("Vividness", 3);
-    commit("Vividness");
-    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", { ...zero, vividness: 3 }));
-    expect(useStore.getState().roll?.adjust.vividness).toBe(3);
-  });
-
-  it("previews with an override while dragging, without saving", async () => {
-    const save = vi.spyOn(mockApi, "setRollAdjust");
-    const preview = vi.spyOn(mockApi, "renderPreview");
-    render(<ColorStep />);
-    change("Vividness", 3);
-    await waitFor(() => {
-      const hit = preview.mock.calls.find(
-        (c) => c[2] === 1600 && (c[3] as AdjustOverride | undefined)?.roll_adjust?.vividness === 3,
-      );
-      expect(hit).toBeDefined();
-      expect(hit![0]).toBe("roll-1");
-      expect(hit![1]).toBe("f1");
-      expect(hit![3]).toEqual({ roll_adjust: { ...zero, vividness: 3 } });
-    });
-    expect(save).not.toHaveBeenCalled();
-  });
-
-  it("saves frame adjustments in This frame mode", async () => {
+  it("saves a typed exposure on the frame's adjust in frame scope", async () => {
     const spy = vi.spyOn(mockApi, "setFrameAdjust");
-    const rollSpy = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     click("This frame");
-    expect(screen.getByText("Frame adjustments")).toBeInTheDocument();
-    expect(screen.getByText("Offsets for this frame, added to the roll's settings.")).toBeInTheDocument();
-    change("Temperature", 10);
-    commit("Temperature");
-    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1", { ...zero, temperature: 10 }));
-    expect(rollSpy).not.toHaveBeenCalled();
-    const roll = useStore.getState().roll!;
-    expect(roll.adjust).toEqual(zero);
-    expect(roll.frames[0].adjust.temperature).toBe(10);
+    type("Exposure value", "0.5");
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1", { ...zero, exposure: 0.5 }));
+    expect(useStore.getState().roll!.frames[0].adjust.exposure).toBe(0.5);
+    expect(useStore.getState().roll!.adjust.exposure).toBe(0);
+    const last = lastOf(useStore.getState().history);
+    expect(last.label).toBe("Frame · Exposure");
+    expect(last.detail).toBe("+0.50");
   });
 
-  it("resets the roll", async () => {
-    useStore.setState((s) => ({ roll: { ...s.roll!, adjust: { ...zero, vividness: 2, brightness: 5, temperature: -3, tint: 1 } } }));
-    const spy = vi.spyOn(mockApi, "setRollAdjust");
+  it("previews a Vividness drag with an override and saves the roll once after the debounce", async () => {
+    const view = vi.spyOn(mockApi, "renderView");
+    const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
-    click("Reset roll");
-    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", zero));
-    expect(useStore.getState().roll?.adjust).toEqual(zero);
+    const s = screen.getByRole("slider", { name: "Vividness" });
+    fireEvent.change(s, { target: { value: "2" } });
+    fireEvent.change(s, { target: { value: "3" } });
+    fireEvent.keyUp(s, { key: "ArrowRight" });
+    await waitFor(() =>
+      expect(view.mock.calls.some((c) => (c[3] as AdjustOverride | undefined)?.roll_adjust?.vividness === 3)).toBe(true),
+    );
+    expect(save).not.toHaveBeenCalled();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save).toHaveBeenCalledWith("roll-1", { ...zero, vividness: 3 });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("+3.0 roll 0.0 frame")).toBeInTheDocument();
+    const last = lastOf(useStore.getState().history);
+    expect(last.label).toBe("Roll · Vividness");
+    expect(last.detail).toBe("+3.0");
   });
 
-  it("copies and pastes frame adjustments", async () => {
+  it("turns a typed black point into a trim in the current scope", async () => {
+    vi.spyOn(mockApi, "getAnalysis").mockImplementation(async () => ({
+      hist: [[], [], []], lo: [0.2, 0.25, 0.3], hi: [0.9, 0.75, 0.7],
+      black: [0.28, 0.25, 0.3], white: [0.9, 0.75, 0.7], auto_black: [0.28, 0.25, 0.3], auto_white: [0.9, 0.75, 0.7],
+      clip_low: [0.001, 0.002, 0.003], clip_high: [0.018, 0.011, 0.01],
+    }));
+    const save = vi.spyOn(mockApi, "setRollAdjust");
+    render(<ColorStep />);
+    await waitFor(() => expect(field("Red black")).toHaveValue("0.280"));
+    expect(screen.getByText("1.8%")).toHaveClass("warn");
+    expect(screen.getByText("1.1%")).not.toHaveClass("warn");
+    type("Red black", "0.300");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const saved = lastOf(save.mock.calls)[1];
+    expect(saved.black_trim[0]).toBeCloseTo(0.02, 6);
+    expect(saved.black_trim[1]).toBe(0);
+    expect(screen.getByText("+.020")).toBeInTheDocument();
+    expect(lastOf(useStore.getState().history).label).toBe("Roll · Red black pt");
+  });
+
+  it("Auto points zeros the trims with a history entry, and Undo restores them through the Api", async () => {
+    const trimmed: Adjust = { ...zero, black_trim: [0.01, -0.02, 0], white_trim: [0, 0.005, -0.006] };
+    useStore.setState((s) => ({ roll: { ...s.roll!, adjust: trimmed } }));
+    const save = vi.spyOn(mockApi, "setRollAdjust");
+    render(<ColorStep />);
+    click("Auto points");
+    await waitFor(() => expect(save).toHaveBeenCalledWith("roll-1", zero));
+    expect(lastOf(useStore.getState().history).label).toBe("Roll · Auto points");
+    click("Undo");
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith("roll-1", trimmed));
+    expect(useStore.getState().roll!.adjust).toEqual(trimmed);
+  });
+
+  it("Sync to selected copies this frame's adjust to the other selected frames", async () => {
+    const f1: Adjust = { ...zero, exposure: 0.35, tint: -2 };
+    useStore.setState((s) => ({
+      roll: { ...s.roll!, frames: s.roll!.frames.map((f) => (f.id === "f1" ? { ...f, adjust: f1 } : f)) },
+      selectedIds: ["f1"],
+    }));
+    render(<ColorStep />);
+    expect(screen.getByRole("button", { name: "Sync to selected" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("option", { name: "Frame 02" }), { metaKey: true });
+    fireEvent.click(screen.getByRole("option", { name: "Frame 03" }), { metaKey: true });
+    act(() => useStore.getState().selectFrame("f1"));
+    const spy = vi.spyOn(mockApi, "setFrameAdjust");
+    click("Sync to selected");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(spy).toHaveBeenCalledWith("roll-1", "f2", f1);
+    expect(spy).toHaveBeenCalledWith("roll-1", "f3", f1);
+  });
+
+  it("requests clipping when Clipping is on and the negative while \\ is held", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    render(<ColorStep />);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(views(spy).every((v) => !v.clipping)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Clipping" }));
+    await waitFor(() => expect(views(spy).some((v) => v.clipping && v.mode === "positive")).toBe(true));
+    fireEvent.keyDown(window, { key: "\\" });
+    await waitFor(() => expect(lastOf(views(spy)).mode).toBe("negative"));
+    fireEvent.keyUp(window, { key: "\\" });
+    await waitFor(() => expect(lastOf(views(spy)).mode).toBe("positive"));
+  });
+
+  it("zoom 100% requests the full scan, Fit the proxy", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    render(<ColorStep />);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(views(spy)[0].source).toBe("proxy");
+    expect(views(spy)[0].rect).toEqual([0, 0, 1, 1]);
+    fireEvent.click(screen.getByRole("radio", { name: "100%" }));
+    await waitFor(() => expect(views(spy).some((v) => v.source === "full")).toBe(true));
+    expect(views(spy).find((v) => v.source === "full")!.rect[2]).toBeLessThan(1);
+  });
+
+  it("Cmd+C then Cmd+V on another frame saves the copied adjust there", async () => {
     const f1: Adjust = { ...zero, vividness: 1.5, brightness: 4, temperature: -6, tint: 2 };
     useStore.setState((s) => ({
       roll: { ...s.roll!, frames: s.roll!.frames.map((f) => (f.id === "f1" ? { ...f, adjust: f1 } : f)) },
     }));
     const spy = vi.spyOn(mockApi, "setFrameAdjust");
     render(<ColorStep />);
-    click("This frame");
-    expect(screen.getByRole("button", { name: "Paste adjustments" })).toBeDisabled();
-    click("Copy adjustments");
+    fireEvent.keyDown(window, { key: "c", metaKey: true });
     expect(useStore.getState().clipboard).toEqual(f1);
-    fireEvent.click(screen.getByRole("button", { name: "_DSF0002.RAF" }));
+    fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(useStore.getState().selectedFrameId).toBe("f2");
-    click("Paste adjustments");
+    fireEvent.keyDown(window, { key: "v", metaKey: true });
     await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f2", f1));
-    expect(useStore.getState().roll?.frames[1].adjust).toEqual(f1);
+    expect(useStore.getState().roll!.frames[1].adjust).toEqual(f1);
+    expect(lastOf(useStore.getState().history).label).toBe("Frame · Paste");
   });
 
-  it("shows only frame adjustments for the loose collection", async () => {
+  it("shows only This frame for the loose collection", async () => {
     await mockApi.importFiles(["/scans/a.jpg"], { kind: "loose" }, () => {});
     const loose = await mockApi.getRoll("loose");
     useStore.setState({ roll: loose, selectedFrameId: loose.frames[0].id });
     render(<ColorStep />);
     expect(screen.queryByRole("button", { name: "Whole roll" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "This frame" })).not.toBeInTheDocument();
-    expect(screen.getByText("Frame adjustments")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "This frame" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reset frame" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy adjustments" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Paste adjustments" })).toBeInTheDocument();
   });
 
-  it("selects the next frame with ArrowRight", () => {
-    render(<ColorStep />);
-    fireEvent.keyDown(window, { key: "ArrowRight" });
-    expect(useStore.getState().selectedFrameId).toBe("f2");
-    fireEvent.keyDown(window, { key: "ArrowLeft" });
-    expect(useStore.getState().selectedFrameId).toBe("f1");
-  });
-
-  it("opens the tuning panel and changes the clip rule", async () => {
+  it("opens the tuning panel with Cmd+Shift+T and changes the clip rule", async () => {
     const spy = vi.spyOn(mockApi, "setTuning");
     render(<ColorStep />);
-    expect(screen.queryByText("Tuning")).not.toBeInTheDocument();
     fireEvent.keyDown(window, { key: "T", metaKey: true, shiftKey: true });
-    expect(screen.getByText("Tuning")).toBeInTheDocument();
     const radio = await screen.findByRole("radio", { name: "Same share of pixels" });
     await waitFor(() => expect(radio).toBeEnabled());
     fireEvent.click(radio);
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ clip_rule: "pixel_share", edge_percentile: 0.1 }));
-    await waitFor(() => expect(useStore.getState().settings?.tuning.clip_rule).toBe("pixel_share"));
-    expect(await screen.findByTestId("marker-r-white")).toBeInTheDocument();
-    expect(screen.getByTestId("marker-b-black")).toBeInTheDocument();
-    expect(screen.getAllByText("20.0%").length).toBeGreaterThan(0);
   });
 
   it("goes to export", () => {
