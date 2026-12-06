@@ -1,0 +1,383 @@
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use app_lib::pipeline::*;
+use app_lib::state::*;
+use fng_engine::decode::decode_file;
+use fng_engine::warp::{extract_frame, Interp};
+use fng_engine::{builtin_presets, Adjust, ClipRule, ExportFormat, ExportPreset, FrameStatus, Tuning};
+use fng_library::{ImportTarget, Settings};
+
+fn hash(x: i64, y: i64) -> f64 {
+    let mut z = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    z ^= z >> 33;
+    z = z.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    z ^= z >> 33;
+    (z >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// 600 by 400: holder 0.05, opening with base 0.8, textured picture rectangle.
+fn write_scan(path: &Path) {
+    let (w, h) = (600u32, 400u32);
+    let img = image::ImageBuffer::from_fn(w, h, |x, y| {
+        let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+        let v: [f64; 3] = if fx < 0.12 * w as f64 || fx >= 0.88 * w as f64 || fy < 0.12 * h as f64 || fy >= 0.88 * h as f64 {
+            [0.05; 3]
+        } else if fx >= 0.2 * w as f64 && fx < 0.8 * w as f64 && fy >= 0.2 * h as f64 && fy < 0.8 * h as f64 {
+            let l = 0.15 + 0.45 * hash((fx / 8.0).floor() as i64, (fy / 8.0).floor() as i64);
+            [l * 1.15, l, l * 0.85]
+        } else {
+            [0.8; 3]
+        };
+        image::Rgb(v.map(|c| (c.clamp(0.0, 1.0) * 65535.0).round() as u16))
+    });
+    img.save(path).unwrap();
+}
+
+struct Env {
+    dir: tempfile::TempDir,
+    state: AppState,
+    sources: Vec<PathBuf>,
+}
+
+impl Env {
+    fn lib_root(&self) -> PathBuf {
+        self.dir.path().join("lib")
+    }
+}
+
+fn setup() -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("config").join("config.json");
+    let settings = Settings { library_root: dir.path().join("lib"), ..Settings::default() };
+    settings.save_to(&settings_path).unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let sources = vec![src.join("a.png"), src.join("b.png")];
+    for s in &sources {
+        write_scan(s);
+    }
+    let state = AppState::new(settings_path).unwrap();
+    Env { dir, state, sources }
+}
+
+fn roll_t(env: &Env) -> fng_library::ImportResult {
+    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
+    import_pipeline(&env.state, &env.sources, &target, |_| {}).unwrap()
+}
+
+fn decode_jpeg(bytes: &[u8]) -> image::RgbImage {
+    image::load_from_memory(bytes).unwrap().into_rgb8()
+}
+
+fn mean(img: &image::RgbImage) -> f64 {
+    let raw = img.as_raw();
+    raw.iter().map(|&v| v as f64).sum::<f64>() / raw.len() as f64
+}
+
+#[test]
+fn import_two_pngs() {
+    let env = setup();
+    let calls = Mutex::new(Vec::new());
+    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
+    let result = import_pipeline(&env.state, &env.sources, &target, |p| calls.lock().unwrap().push(p.done)).unwrap();
+    assert_eq!(result.roll.frames.len(), 2);
+    let lib = fng_library::Library::open(&env.lib_root()).unwrap();
+    for f in &result.roll.frames {
+        assert!(f.width > 0 && f.height > 0);
+        assert_eq!(f.geometry.status, FrameStatus::Auto);
+        assert!(lib.proxy_path(&result.roll.id, &f.id).exists());
+    }
+    let calls = calls.into_inner().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls.iter().max(), Some(&2));
+    // Saved roll matches.
+    let saved = get_roll(&env.state, &result.roll.id).unwrap();
+    assert_eq!(saved, result.roll);
+}
+
+#[test]
+fn import_bad_file_is_skipped_but_kept() {
+    let env = setup();
+    let bad = env.dir.path().join("src").join("bad.jpg");
+    std::fs::write(&bad, "not an image").unwrap();
+    let paths = vec![env.sources[0].clone(), bad];
+    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
+    let result = import_pipeline(&env.state, &paths, &target, |_| {}).unwrap();
+    assert_eq!(result.roll.frames.len(), 2);
+    assert_eq!(result.skipped.len(), 1);
+    let bad_frame = result.roll.frames.iter().find(|f| f.file_name == "bad.jpg").unwrap();
+    assert_eq!(bad_frame.width, 0);
+}
+
+#[test]
+fn render_frame_respects_max_edge() {
+    let env = setup();
+    let r = roll_t(&env);
+    let bytes = render_frame(&env.state, &r.roll.id, &r.roll.frames[0].id, 400, None).unwrap();
+    let img = decode_jpeg(&bytes);
+    assert!(img.width().max(img.height()) <= 400);
+}
+
+#[test]
+fn render_frame_override_is_not_saved() {
+    let env = setup();
+    let r = roll_t(&env);
+    let (rid, fid) = (r.roll.id.clone(), r.roll.frames[0].id.clone());
+    let base = mean(&decode_jpeg(&render_frame(&env.state, &rid, &fid, 400, None).unwrap()));
+    let ov = AdjustOverride { roll_adjust: Some(Adjust { brightness: 100.0, ..Adjust::default() }), frame_adjust: None };
+    let bright = mean(&decode_jpeg(&render_frame(&env.state, &rid, &fid, 400, Some(&ov)).unwrap()));
+    assert!(bright > base, "{bright} <= {base}");
+    assert_eq!(get_roll(&env.state, &rid).unwrap().adjust, Adjust::default());
+}
+
+#[test]
+fn rotation_swaps_render_dimensions() {
+    let env = setup();
+    let r = roll_t(&env);
+    let (rid, fid) = (r.roll.id.clone(), r.roll.frames[0].id.clone());
+    let before = decode_jpeg(&render_frame(&env.state, &rid, &fid, 1600, None).unwrap());
+    let mut g = r.roll.frames[0].geometry.clone();
+    g.rotation = 90;
+    set_geometry(&env.state, &rid, &fid, g).unwrap();
+    let after = decode_jpeg(&render_frame(&env.state, &rid, &fid, 1600, None).unwrap());
+    assert_ne!(before.width(), before.height());
+    assert_eq!((after.width(), after.height()), (before.height(), before.width()));
+}
+
+#[test]
+fn roll_and_frame_adjust_combine_in_analysis_view() {
+    let env = setup();
+    let r = roll_t(&env);
+    let (rid, fid) = (r.roll.id.clone(), r.roll.frames[0].id.clone());
+    set_roll_adjust(&env.state, &rid, Adjust { vividness: 2.0, ..Adjust::default() }).unwrap();
+    set_frame_adjust(&env.state, &rid, &fid, Adjust { vividness: 1.0, ..Adjust::default() }).unwrap();
+    let v = analysis_view(&env.state, &rid, &fid, None).unwrap();
+    assert_eq!(v.hist[0].len(), 256);
+    assert!((v.white[0] - (v.hi[0] - 0.03)).abs() < 0.001, "{} vs {}", v.white[0], v.hi[0]);
+}
+
+#[test]
+fn set_tuning_changes_white_and_saves() {
+    let env = setup();
+    let r = roll_t(&env);
+    let (rid, fid) = (r.roll.id.clone(), r.roll.frames[0].id.clone());
+    let ov = AdjustOverride { roll_adjust: Some(Adjust { vividness: 5.0, ..Adjust::default() }), frame_adjust: None };
+    let before = analysis_view(&env.state, &rid, &fid, Some(&ov)).unwrap();
+    set_tuning(&env.state, Tuning { clip_rule: ClipRule::PixelShare, edge_percentile: 0.1 }).unwrap();
+    let after = analysis_view(&env.state, &rid, &fid, Some(&ov)).unwrap();
+    assert_ne!(before.white, after.white);
+    let text = std::fs::read_to_string(env.dir.path().join("config").join("config.json")).unwrap();
+    assert!(text.contains("pixel_share"), "{text}");
+}
+
+#[test]
+fn apply_geometry_to_roll_copies_and_confirms() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let mut g = r.roll.frames[0].geometry.clone();
+    g.corners = [[0.15, 0.15], [0.85, 0.15], [0.85, 0.85], [0.15, 0.85]];
+    g.status = FrameStatus::Confirmed;
+    set_geometry(&env.state, &rid, &r.roll.frames[0].id, g.clone()).unwrap();
+    let roll = apply_geometry_to_roll(&env.state, &rid, &r.roll.frames[0].id).unwrap();
+    for f in &roll.frames {
+        assert_eq!(f.geometry.corners, g.corners);
+        assert_eq!(f.geometry.status, FrameStatus::Confirmed);
+    }
+    assert_eq!(get_roll(&env.state, &rid).unwrap(), roll);
+}
+
+#[test]
+fn missing_proxy_is_rebuilt() {
+    let env = setup();
+    let r = roll_t(&env);
+    let (rid, fid) = (r.roll.id.clone(), r.roll.frames[0].id.clone());
+    render_frame(&env.state, &rid, &fid, 400, None).unwrap();
+    let proxy = fng_library::Library::open(&env.lib_root()).unwrap().proxy_path(&rid, &fid);
+    std::fs::remove_file(&proxy).unwrap();
+    render_frame(&env.state, &rid, &fid, 400, None).unwrap();
+    assert!(proxy.exists());
+}
+
+fn preset(name: &str) -> ExportPreset {
+    builtin_presets().into_iter().find(|p| p.name == name).unwrap()
+}
+
+fn sorted_dir(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> =
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn export_social_media_never_overwrites() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let count = Mutex::new(0);
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| *count.lock().unwrap() += 1)
+        .unwrap();
+    assert_eq!(*count.lock().unwrap(), 2);
+    let dest = env.lib_root().join("Rolls").join("T").join("Exports").join("Social Media");
+    assert_eq!(PathBuf::from(&out.dest_dir), dest);
+    assert_eq!(out.files, vec!["a.jpg".to_string(), "b.jpg".to_string()]);
+    assert_eq!(sorted_dir(&dest), vec!["a.jpg", "b.jpg"]);
+    let first_a = std::fs::read(dest.join("a.jpg")).unwrap();
+    let first_b = std::fs::read(dest.join("b.jpg")).unwrap();
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}).unwrap();
+    assert_eq!(again.files, vec!["a-2.jpg".to_string(), "b-2.jpg".to_string()]);
+    assert_eq!(sorted_dir(&dest), vec!["a-2.jpg", "a.jpg", "b-2.jpg", "b.jpg"]);
+    assert_eq!(std::fs::read(dest.join("a.jpg")).unwrap(), first_a);
+    assert_eq!(std::fs::read(dest.join("b.jpg")).unwrap(), first_b);
+}
+
+#[test]
+fn export_highest_quality_matches_preview() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let frame = get_roll(&env.state, &rid).unwrap().frames[0].clone();
+    let out = export_pipeline(&env.state, &rid, &[frame.id.clone()], &preset("Highest Quality"), None, |_| {}).unwrap();
+    assert_eq!(out.files, vec!["a.tif".to_string()]);
+    let tif = image::open(Path::new(&out.dest_dir).join("a.tif")).unwrap();
+    assert!(matches!(tif, image::DynamicImage::ImageRgb16(_)), "{:?}", tif.color());
+
+    let lib = fng_library::Library::open(&env.lib_root()).unwrap();
+    let full = decode_file(&lib.original_path(&rid, &frame).unwrap()).unwrap();
+    let extracted = extract_frame(&full, &frame.geometry, Interp::Bicubic, None);
+    assert_eq!((tif.width(), tif.height()), (extracted.width, extracted.height));
+
+    let preview = decode_jpeg(&render_frame(&env.state, &rid, &frame.id, 300, None).unwrap());
+    let small = image::imageops::resize(
+        &tif.to_rgb8(),
+        preview.width(),
+        preview.height(),
+        image::imageops::FilterType::Triangle,
+    );
+    let diff: f64 = small
+        .as_raw()
+        .iter()
+        .zip(preview.as_raw())
+        .map(|(&a, &b)| (a as f64 - b as f64).abs())
+        .sum::<f64>()
+        / small.as_raw().len() as f64;
+    assert!(diff < 6.0, "mean abs diff {diff}");
+}
+
+#[test]
+fn export_presets_in_settings() {
+    let env = setup();
+    let mut p = preset("Social Media");
+    p.name = "Full-Size JPEG".into();
+    p.builtin = false;
+    assert_eq!(save_export_preset(&env.state, p.clone()).unwrap_err(), "A built-in preset has that name");
+    p.name = "Web small".into();
+    p.long_edge = Some(1024);
+    save_export_preset(&env.state, p.clone()).unwrap();
+    p.quality = 70;
+    save_export_preset(&env.state, p.clone()).unwrap();
+    let s = get_settings(&env.state);
+    let names: Vec<&str> = s.export_presets.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["Highest Quality", "Social Media", "Full-Size JPEG", "Web small"]);
+    assert_eq!(s.export_presets[3].quality, 70);
+    let s = delete_export_preset(&env.state, "Web small").unwrap();
+    assert_eq!(s.export_presets.len(), 3);
+    assert_eq!(p.format, ExportFormat::Jpeg);
+}
+
+#[test]
+fn set_library_root_reopens() {
+    let env = setup();
+    roll_t(&env);
+    assert_eq!(list_rolls(&env.state).unwrap().len(), 1);
+    let other = env.dir.path().join("other");
+    let s = set_library_root(&env.state, other.clone()).unwrap();
+    assert_eq!(s.library_root, other);
+    assert!(other.join("Rolls").is_dir());
+    assert!(list_rolls(&env.state).unwrap().is_empty());
+}
+
+#[test]
+fn originals_unchanged_after_everything() {
+    let env = setup();
+    let src_bytes: Vec<Vec<u8>> = env.sources.iter().map(|s| std::fs::read(s).unwrap()).collect();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let originals = env.lib_root().join("Rolls").join("T").join("Originals");
+    let copy_bytes: Vec<Vec<u8>> =
+        ["a.png", "b.png"].iter().map(|n| std::fs::read(originals.join(n)).unwrap()).collect();
+    assert_eq!(copy_bytes, src_bytes);
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    scan_preview(&env.state, &rid, &ids[0]).unwrap();
+    render_frame(&env.state, &rid, &ids[0], 400, None).unwrap();
+    analysis_view(&env.state, &rid, &ids[1], None).unwrap();
+    redetect_frame(&env.state, &rid, &ids[1]).unwrap();
+    apply_geometry_to_roll(&env.state, &rid, &ids[1]).unwrap();
+    set_roll_adjust(&env.state, &rid, Adjust { brightness: 20.0, ..Adjust::default() }).unwrap();
+    export_pipeline(&env.state, &rid, &ids, &preset("Full-Size JPEG"), None, |_| {}).unwrap();
+    let dest = env.dir.path().join("elsewhere");
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Highest Quality"), Some(dest.clone()), |_| {}).unwrap();
+    assert_eq!(PathBuf::from(out.dest_dir), dest);
+    for (i, s) in env.sources.iter().enumerate() {
+        assert_eq!(std::fs::read(s).unwrap(), src_bytes[i]);
+    }
+    for (i, n) in ["a.png", "b.png"].iter().enumerate() {
+        assert_eq!(std::fs::read(originals.join(n)).unwrap(), copy_bytes[i]);
+    }
+}
+
+#[test]
+fn concurrent_frame_adjusts_are_all_saved() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let value = |k: usize| Adjust { brightness: 10.0 * (k + 1) as f32, ..Adjust::default() };
+    std::thread::scope(|scope| {
+        for t in 0..8 {
+            let (env, rid, ids) = (&env, &rid, &ids);
+            scope.spawn(move || {
+                for i in 0..25 {
+                    let k = (t + i) % 2;
+                    set_frame_adjust(&env.state, rid, &ids[k], value(k)).unwrap();
+                }
+            });
+        }
+    });
+    let text = std::fs::read_to_string(env.lib_root().join("Rolls").join("T").join("roll.json")).unwrap();
+    let roll: fng_library::Roll = serde_json::from_str(&text).unwrap();
+    for (k, id) in ids.iter().enumerate() {
+        let f = roll.frames.iter().find(|f| &f.id == id).unwrap();
+        assert_eq!(f.adjust, value(k), "frame {k}");
+    }
+    let leftovers: Vec<String> = sorted_dir(&env.lib_root().join("Rolls").join("T"))
+        .into_iter()
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn unavailable_library_root_falls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("not-a-folder");
+    std::fs::write(&blocker, b"x").unwrap();
+    let missing = blocker.join("Film Negative Guide");
+    let settings_path = dir.path().join("config.json");
+    Settings { library_root: missing.clone(), ..Settings::default() }.save_to(&settings_path).unwrap();
+    let saved = std::fs::read_to_string(&settings_path).unwrap();
+    let fallback = dir.path().join("fallback");
+
+    let state = AppState::open(settings_path.clone(), &fallback).unwrap();
+    assert_eq!(library_problem(&state), Some(format!("Library folder {} is not available", missing.display())));
+    assert!(list_rolls(&state).unwrap().is_empty());
+    assert!(fallback.join("Rolls").is_dir());
+    assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), saved, "the saved setting is kept");
+
+    let other = dir.path().join("other");
+    set_library_root(&state, other).unwrap();
+    assert_eq!(library_problem(&state), None);
+}

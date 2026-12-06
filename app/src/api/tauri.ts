@@ -1,0 +1,54 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import type { Api, Progress } from "./types";
+
+const RAW_EXTENSIONS = ["raf", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "pef", "raw", "rwl", "3fr", "fff", "iiq", "erf", "mrw", "x3f", "srw"];
+const RASTER_EXTENSIONS = ["tif", "tiff", "jpg", "jpeg", "png"];
+
+async function withProgress<T>(event: string, onProgress: (p: Progress) => void, run: () => Promise<T>): Promise<T> {
+  const unlisten = await listen<Progress>(event, (e) => onProgress(e.payload));
+  try {
+    return await run();
+  } finally {
+    unlisten();
+  }
+}
+
+export const tauriApi: Api = {
+  listRolls: () => invoke("list_rolls"),
+  getRoll: (rollId) => invoke("get_roll", { rollId }),
+  renameRoll: (rollId, name, filmStock) => invoke("rename_roll", { rollId, name, filmStock }),
+  async pickImportPaths() {
+    const picked = await open({ multiple: true, filters: [{ name: "Scans", extensions: [...RAW_EXTENSIONS, ...RASTER_EXTENSIONS] }] });
+    return picked ?? [];
+  },
+  async pickFolder() {
+    const picked = await open({ directory: true });
+    return picked ?? null;
+  },
+  revealPath: (path) => revealItemInDir(path),
+  importFiles: (paths, target, onProgress) =>
+    withProgress("import-progress", onProgress, () => invoke("import_files", { paths, target })),
+  async getScanPreview(rollId, frameId) {
+    return new Blob([await invoke<ArrayBuffer>("get_scan_preview", { rollId, frameId })], { type: "image/jpeg" });
+  },
+  setGeometry: (rollId, frameId, geometry) => invoke("set_geometry", { rollId, frameId, geometry }),
+  applyGeometryToRoll: (rollId, fromFrameId) => invoke("apply_geometry_to_roll", { rollId, fromFrameId }),
+  redetectFrame: (rollId, frameId) => invoke("redetect_frame", { rollId, frameId }),
+  setRollAdjust: (rollId, adjust) => invoke("set_roll_adjust", { rollId, adjust }),
+  setFrameAdjust: (rollId, frameId, adjust) => invoke("set_frame_adjust", { rollId, frameId, adjust }),
+  async renderPreview(rollId, frameId, maxEdge, override) {
+    return new Blob([await invoke<ArrayBuffer>("render_preview", { rollId, frameId, maxEdge, override })], { type: "image/jpeg" });
+  },
+  getAnalysis: (rollId, frameId, override) => invoke("get_analysis", { rollId, frameId, override }),
+  getSettings: () => invoke("get_settings"),
+  getLibraryProblem: () => invoke("get_library_problem"),
+  setTuning: (tuning) => invoke("set_tuning", { tuning }),
+  setLibraryRoot: (path) => invoke("set_library_root", { path }),
+  saveExportPreset: (preset) => invoke("save_export_preset", { preset }),
+  deleteExportPreset: (name) => invoke("delete_export_preset", { name }),
+  exportFrames: (rollId, frameIds, preset, destDir, onProgress) =>
+    withProgress("export-progress", onProgress, () => invoke("export_frames", { rollId, frameIds, preset, destDir })),
+};

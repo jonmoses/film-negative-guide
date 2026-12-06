@@ -1,0 +1,278 @@
+//! The library on disk: rolls, loose frames, import and paths.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use fng_engine::{Adjust, Geometry};
+
+use crate::model::*;
+use crate::settings::write_atomic;
+
+/// Union of the engine's RAW and raster extension lists.
+pub const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "raf", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "pef", "raw",
+    "rwl", "3fr", "fff", "iiq", "erf", "mrw", "x3f", "srw", "tif", "tiff", "jpg", "jpeg", "png",
+];
+
+const LOOSE_ID: &str = "loose";
+const LOOSE_NAME: &str = "Loose Frames";
+const UNTITLED: &str = "Untitled Roll";
+const ROLL_FILE: &str = "roll.json";
+
+pub struct Library {
+    pub root: PathBuf,
+}
+
+fn is_supported_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| SUPPORTED_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+/// Replaces characters not allowed in folder names with `-`, trims, and
+/// falls back to `Untitled Roll` when empty.
+fn sanitize(name: &str) -> String {
+    let replaced: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = replaced.trim();
+    if trimmed.is_empty() {
+        UNTITLED.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn read_roll(path: &Path) -> Result<Roll, LibraryError> {
+    let text = fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn write_roll(dir: &Path, roll: &Roll) -> Result<(), LibraryError> {
+    let mut value = serde_json::to_value(roll)?;
+    if let serde_json::Value::Object(map) = &mut value {
+        map.insert("schema".to_string(), serde_json::Value::from(1));
+    }
+    let text = serde_json::to_string_pretty(&value)?;
+    write_atomic(&dir.join(ROLL_FILE), text.as_bytes())
+}
+
+fn empty_loose() -> Roll {
+    Roll {
+        id: LOOSE_ID.to_string(),
+        kind: RollKind::Loose,
+        name: LOOSE_NAME.to_string(),
+        film_stock: String::new(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+        adjust: Adjust::default(),
+        frames: Vec::new(),
+    }
+}
+
+fn summary(roll: &Roll) -> RollSummary {
+    RollSummary {
+        id: roll.id.clone(),
+        kind: roll.kind,
+        name: roll.name.clone(),
+        film_stock: roll.film_stock.clone(),
+        frame_count: roll.frames.len(),
+        created_at: roll.created_at.clone(),
+    }
+}
+
+impl Library {
+    pub fn open(root: &Path) -> Result<Library, LibraryError> {
+        for sub in ["Rolls", "Frames", ".cache"] {
+            fs::create_dir_all(root.join(sub))?;
+        }
+        Ok(Library { root: root.to_path_buf() })
+    }
+
+    fn rolls_dir(&self) -> PathBuf {
+        self.root.join("Rolls")
+    }
+
+    fn loose_dir(&self) -> PathBuf {
+        self.root.join("Frames")
+    }
+
+    /// Every roll folder with a readable `roll.json`, with its roll.
+    fn scan_rolls(&self) -> Result<Vec<(PathBuf, Roll)>, LibraryError> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(self.rolls_dir())? {
+            let dir = entry?.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            if let Ok(roll) = read_roll(&dir.join(ROLL_FILE)) {
+                out.push((dir, roll));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn list_rolls(&self) -> Result<Vec<RollSummary>, LibraryError> {
+        let mut out = Vec::new();
+        let loose = self.load_roll(LOOSE_ID)?;
+        if !loose.frames.is_empty() {
+            out.push(summary(&loose));
+        }
+        let mut rolls: Vec<Roll> = self.scan_rolls()?.into_iter().map(|(_, r)| r).collect();
+        rolls.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        out.extend(rolls.iter().map(summary));
+        Ok(out)
+    }
+
+    pub fn load_roll(&self, roll_id: &str) -> Result<Roll, LibraryError> {
+        if roll_id == LOOSE_ID {
+            let path = self.loose_dir().join(ROLL_FILE);
+            if !path.exists() {
+                return Ok(empty_loose());
+            }
+            return read_roll(&path);
+        }
+        self.scan_rolls()?
+            .into_iter()
+            .find(|(_, r)| r.id == roll_id)
+            .map(|(_, r)| r)
+            .ok_or_else(|| LibraryError::NotFound(roll_id.to_string()))
+    }
+
+    pub fn save_roll(&self, roll: &Roll) -> Result<(), LibraryError> {
+        let dir = self.roll_dir(&roll.id)?;
+        write_roll(&dir, roll)
+    }
+
+    pub fn rename_roll(&self, roll_id: &str, name: &str, film_stock: &str) -> Result<Roll, LibraryError> {
+        if roll_id == LOOSE_ID {
+            return Err(LibraryError::Invalid("Loose Frames cannot be renamed".to_string()));
+        }
+        let mut roll = self.load_roll(roll_id)?;
+        roll.name = name.to_string();
+        roll.film_stock = film_stock.to_string();
+        self.save_roll(&roll)?;
+        Ok(roll)
+    }
+
+    pub fn import(&self, paths: &[PathBuf], target: &ImportTarget) -> Result<ImportResult, LibraryError> {
+        let mut files = Vec::new();
+        for path in paths {
+            if path.is_dir() {
+                let mut inside: Vec<PathBuf> =
+                    fs::read_dir(path)?.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>()?;
+                inside.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+                files.extend(inside);
+            } else {
+                files.push(path.clone());
+            }
+        }
+
+        let mut accepted = Vec::new();
+        let mut skipped = Vec::new();
+        for file in files {
+            let regular = fs::metadata(&file).map(|m| m.is_file()).unwrap_or(false);
+            if regular && is_supported_ext(&file) {
+                accepted.push(file);
+            } else {
+                skipped.push(file.to_string_lossy().to_string());
+            }
+        }
+
+        let (dir, mut roll) = match target {
+            ImportTarget::Loose => (self.loose_dir(), self.load_roll(LOOSE_ID)?),
+            ImportTarget::Roll { name, film_stock } => {
+                if accepted.is_empty() {
+                    return Err(LibraryError::Invalid("No supported files to import".to_string()));
+                }
+                let base = sanitize(name);
+                let mut dir = self.rolls_dir().join(&base);
+                let mut n = 2;
+                while dir.exists() {
+                    dir = self.rolls_dir().join(format!("{base} {n}"));
+                    n += 1;
+                }
+                fs::create_dir_all(&dir)?;
+                let display = if name.trim().is_empty() { UNTITLED.to_string() } else { name.clone() };
+                let roll = Roll {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    kind: RollKind::Roll,
+                    name: display,
+                    film_stock: film_stock.clone(),
+                    created_at: chrono::Utc::now().to_rfc3339(),
+                    adjust: Adjust::default(),
+                    frames: Vec::new(),
+                };
+                (dir, roll)
+            }
+        };
+
+        let originals = dir.join("Originals");
+        fs::create_dir_all(&originals)?;
+        let mut new_frame_ids = Vec::new();
+        for file in accepted {
+            let file_name = unique_name(&originals, &file);
+            fs::copy(&file, originals.join(&file_name))?;
+            let id = uuid::Uuid::new_v4().to_string();
+            roll.frames.push(Frame {
+                id: id.clone(),
+                file_name,
+                width: 0,
+                height: 0,
+                geometry: Geometry::full(),
+                adjust: Adjust::default(),
+            });
+            new_frame_ids.push(id);
+        }
+        write_roll(&dir, &roll)?;
+        Ok(ImportResult { roll, new_frame_ids, skipped })
+    }
+
+    pub fn roll_dir(&self, roll_id: &str) -> Result<PathBuf, LibraryError> {
+        if roll_id == LOOSE_ID {
+            return Ok(self.loose_dir());
+        }
+        self.scan_rolls()?
+            .into_iter()
+            .find(|(_, r)| r.id == roll_id)
+            .map(|(d, _)| d)
+            .ok_or_else(|| LibraryError::NotFound(roll_id.to_string()))
+    }
+
+    pub fn original_path(&self, roll_id: &str, frame: &Frame) -> Result<PathBuf, LibraryError> {
+        Ok(self.roll_dir(roll_id)?.join("Originals").join(&frame.file_name))
+    }
+
+    pub fn proxy_path(&self, roll_id: &str, frame_id: &str) -> PathBuf {
+        self.root.join(".cache").join(roll_id).join(format!("{frame_id}.tif"))
+    }
+
+    pub fn export_dir(&self, roll_id: &str, preset_name: &str) -> Result<PathBuf, LibraryError> {
+        Ok(self.roll_dir(roll_id)?.join("Exports").join(sanitize(preset_name)))
+    }
+}
+
+/// The source's file name, or `<stem>-2.<ext>`, `<stem>-3.<ext>`, ... when taken in `dir`.
+fn unique_name(dir: &Path, src: &Path) -> String {
+    let name = src.file_name().unwrap_or_default().to_string_lossy().to_string();
+    if !dir.join(&name).exists() {
+        return name;
+    }
+    let stem = src.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let ext = src.extension().unwrap_or_default().to_string_lossy().to_string();
+    let mut n = 2;
+    loop {
+        let candidate = format!("{stem}-{n}.{ext}");
+        if !dir.join(&candidate).exists() {
+            return candidate;
+        }
+        n += 1;
+    }
+}

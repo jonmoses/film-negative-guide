@@ -1,0 +1,18 @@
+[package]
+name = "fng-cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "fng"
+path = "src/main.rs"
+
+[dependencies]
+fng-engine = { path = "../fng-engine" }
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+
+[dev-dependencies]
+assert_cmd = "2"
+tempfile = "3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }

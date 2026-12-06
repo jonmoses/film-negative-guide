@@ -1,0 +1,78 @@
+//! Application settings stored in `config.json`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use fng_engine::{ExportPreset, Tuning};
+use serde::{Deserialize, Serialize};
+
+use crate::model::LibraryError;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub library_root: PathBuf,
+    pub tuning: Tuning,
+    /// User presets only; built-in presets come from the engine.
+    pub export_presets: Vec<ExportPreset>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            library_root: Settings::default_library_root(),
+            tuning: Tuning::default(),
+            export_presets: Vec::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// Defaults when the file is missing or not readable as `Settings` JSON.
+    pub fn load_from(path: &Path) -> Settings {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<(), LibraryError> {
+        let text = serde_json::to_string_pretty(self)?;
+        write_atomic(path, text.as_bytes())
+    }
+
+    pub fn default_path() -> PathBuf {
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("com.filmnegativeguide.fng")
+            .join("config.json")
+    }
+
+    pub fn default_library_root() -> PathBuf {
+        dirs::picture_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join("Pictures")))
+            .unwrap_or_else(|| PathBuf::from("Pictures"))
+            .join("Film Negative Guide")
+    }
+}
+
+/// Writes to a temporary file in the same folder, then renames it into place. The temporary name is
+/// unique to this process and call, so overlapping writes never share (and half-write) one file.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), LibraryError> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    tmp_name.push(format!(".{}.{n}.tmp", std::process::id()));
+    let tmp = path.with_file_name(tmp_name);
+    fs::write(&tmp, bytes)?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
+}
