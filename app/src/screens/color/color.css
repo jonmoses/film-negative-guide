@@ -7,6 +7,23 @@
 .cs-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 11px; }
 .cs-body { flex: 1; min-height: 0; display: flex; }
 
+/* Scope: This frame (red) or Whole roll (amber). One attribute on the root,
+   data-scope="frame" | "roll", drives the colors below. */
+.cs { --scope: var(--red); }
+.cs[data-scope="roll"] { --scope: var(--amber); }
+.cs[data-scope="roll"] .pan.r { --sld-accent: var(--amber); --sld-glow: rgba(224, 160, 60, .6); border-left: 3px solid var(--amber); }
+.pan > .cs-scope { margin: 0; display: grid; grid-template-columns: 1fr 1fr; flex: none; }
+.cs-scope button { background: var(--bg); border: 0; border-bottom: 2px solid #242424; padding: 11px 0; font: 600 13px var(--font-sans); color: var(--dim); cursor: pointer; }
+.cs-scope button:hover { color: var(--ink); }
+.cs-scope button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.cs-scope button[aria-selected="true"] { background: var(--scope); border-bottom-color: var(--scope); color: #120503; }
+.pan > .cs-banner { margin: 0; flex: none; padding: 8px 14px; background: #3a2a10; color: #f1c77c; font: 500 13px var(--font-sans); }
+.cs-sep { border: 0; border-top: 1px solid #242424; margin: 8px 0; }
+/* In roll mode every frame in the strip is outlined, the current one thicker. */
+.cs[data-scope="roll"] .strip .th { opacity: 1; }
+.cs[data-scope="roll"] .strip .th .pic { outline: 2px solid var(--amber); outline-offset: 1px; }
+.cs[data-scope="roll"] .strip .th.on .pic { outline-width: 3px; }
+
 /* Right panel */
 .cs-hist-modes { display: flex; justify-content: flex-end; margin-top: 6px; }
 .cs-hist-modes .sg button { padding: 1px 8px; font-size: 11px; }
@@ -64,4 +81,4 @@
 .cv-pt.cb .sld > label::before { background: var(--ch-b); }
 .cv-pt .sld > label { color: var(--ink); white-space: nowrap; }
 .cv-pt .note { display: flex; gap: 10px; }
-.cv-trim { color: var(--red); }
+.cv-trim { color: var(--scope, var(--red)); }

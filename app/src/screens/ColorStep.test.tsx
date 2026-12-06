@@ -15,6 +15,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const zero: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const tab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
 const slider = (name: string) => screen.getByRole("slider", { name });
 /** Moves a slider as the keyboard does: a change, then the key release that commits it. */
 const slide = (name: string, value: string) => {
@@ -36,7 +37,6 @@ describe("ColorStep", () => {
   it("saves an exposure slider move on the frame's adjust in frame scope", async () => {
     const spy = vi.spyOn(mockApi, "setFrameAdjust");
     render(<ColorStep />);
-    fireEvent.click(screen.getByRole("radio", { name: "Frame" }));
     slide("Exposure", "0.5");
     await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1", { ...zero, exposure: 0.5 }));
     expect(useStore.getState().roll!.frames[0].adjust.exposure).toBe(0.5);
@@ -51,6 +51,7 @@ describe("ColorStep", () => {
     const view = vi.spyOn(mockApi, "renderView");
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
+    tab("Whole roll");
     const s = screen.getByRole("slider", { name: "Vividness" });
     fireEvent.change(s, { target: { value: "2" } });
     fireEvent.change(s, { target: { value: "3" } });
@@ -77,6 +78,7 @@ describe("ColorStep", () => {
     }));
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
+    tab("Whole roll");
     click("Black and white points");
     await waitFor(() => expect(readout("Red black")).toHaveTextContent("0.280"));
     expect(screen.getByText("Clip ▲ 1.8%")).toHaveClass("warn");
@@ -104,6 +106,7 @@ describe("ColorStep", () => {
     });
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
+    tab("Whole roll");
     click("Black and white points");
     await waitFor(() => expect(readout("Green white")).toHaveTextContent("0.750"));
     slide("Green white", "0.2");
@@ -129,6 +132,7 @@ describe("ColorStep", () => {
     useStore.setState((s) => ({ roll: { ...s.roll!, adjust: trimmed } }));
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
+    tab("Whole roll");
     choose("Auto points");
     await waitFor(() => expect(save).toHaveBeenCalledWith("roll-1", zero));
     expect(lastOf(useStore.getState().history).label).toBe("Roll · Auto points");
@@ -141,6 +145,7 @@ describe("ColorStep", () => {
     const view = vi.spyOn(mockApi, "renderView");
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
+    tab("Whole roll");
     const s = screen.getByRole("slider", { name: "Vividness" });
     fireEvent.change(s, { target: { value: "3" } });
     fireEvent.keyUp(s, { key: "ArrowRight" });
@@ -214,13 +219,14 @@ describe("ColorStep", () => {
     expect(lastOf(useStore.getState().history).label).toBe("Frame · Paste");
   });
 
-  it("shows only This frame for the loose collection", async () => {
+  it("has no scope tabs or banner for the loose collection", async () => {
     await mockApi.importFiles(["/scans/a.jpg"], { kind: "loose" }, () => {});
     const loose = await mockApi.getRoll("loose");
     useStore.setState({ roll: loose, selectedFrameId: loose.frames[0].id });
-    render(<ColorStep />);
-    expect(screen.queryByRole("radio", { name: "Roll" })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Frame" })).toBeInTheDocument();
+    const { container } = render(<ColorStep />);
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Changes apply to all/)).not.toBeInTheDocument();
+    expect(container.querySelector(".cs")).toHaveAttribute("data-scope", "frame");
     openMore();
     expect(menuItem("Reset frame")).toBeInTheDocument();
   });
@@ -243,7 +249,7 @@ describe("ColorStep", () => {
     }
     openMore();
     for (const name of ["Clipping overlay", "Grid", "Pixel readout", "Show negative", "Zoom to 200%"]) expect(menuToggle(name)).toBeInTheDocument();
-    for (const name of ["Copy settings", "Paste settings", "Sync to selected frames", "Auto points", "Reset roll"]) expect(menuItem(name)).toBeInTheDocument();
+    for (const name of ["Copy settings", "Paste settings", "Sync to selected frames", "Auto points", "Reset frame"]) expect(menuItem(name)).toBeInTheDocument();
   });
 
   it("J toggles clipping with the menu closed, and the menu shows it checked with a dot on More", async () => {
@@ -265,14 +271,14 @@ describe("ColorStep", () => {
     await waitFor(() => expect(lastOf(views(spy)).mode).toBe("negative"));
   });
 
-  it("starts with points, scan details and history closed and the five sliders visible", () => {
+  it("starts with points, scan details and history closed and the main sliders visible", () => {
     render(<ColorStep />);
     for (const name of ["Black and white points", "Scan details", "History", "Tuning"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute("aria-expanded", "false");
     }
     expect(screen.queryByRole("slider", { name: "Red black" })).toBeNull();
     expect(screen.queryByText("Camera")).toBeNull();
-    for (const name of ["Exposure", "Brightness", "Temperature", "Tint", "Vividness"]) {
+    for (const name of ["Exposure", "Whites", "Blacks", "Brightness", "Temperature", "Tint", "Vividness"]) {
       expect(screen.getByRole("slider", { name })).toBeInTheDocument();
     }
     click("History");
@@ -284,5 +290,144 @@ describe("ColorStep", () => {
     render(<ColorStep />);
     click("Next: Export");
     expect(useStore.getState().screen).toBe("export");
+  });
+});
+
+describe("ColorStep scope tabs", () => {
+  const root = (c: HTMLElement) => c.querySelector(".cs")!;
+
+  it("Whole roll marks the root, shows the banner and saves on the roll", async () => {
+    const roll = vi.spyOn(mockApi, "setRollAdjust");
+    const { container } = render(<ColorStep />);
+    tab("Whole roll");
+    expect(screen.getByRole("tab", { name: "Whole roll" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "This frame" })).toHaveAttribute("aria-selected", "false");
+    expect(root(container)).toHaveAttribute("data-scope", "roll");
+    expect(screen.getByText("Changes apply to all 11 frames")).toBeInTheDocument();
+    slide("Exposure", "0.35");
+    await waitFor(() => expect(roll).toHaveBeenCalledWith("roll-1", { ...zero, exposure: 0.35 }));
+    expect(lastOf(useStore.getState().history).label).toBe("Roll · Exposure");
+    openMore();
+    expect(menuItem("Reset roll")).toBeInTheDocument();
+  });
+
+  it("This frame has no banner and saves on the frame", async () => {
+    const frame = vi.spyOn(mockApi, "setFrameAdjust");
+    const roll = vi.spyOn(mockApi, "setRollAdjust");
+    const { container } = render(<ColorStep />);
+    tab("Whole roll");
+    tab("This frame");
+    expect(root(container)).toHaveAttribute("data-scope", "frame");
+    expect(screen.queryByText(/Changes apply to all/)).not.toBeInTheDocument();
+    slide("Exposure", "0.35");
+    await waitFor(() => expect(frame).toHaveBeenCalledWith("roll-1", "f1", { ...zero, exposure: 0.35 }));
+    expect(roll).not.toHaveBeenCalled();
+  });
+
+  it("opens on This frame again after leaving in Whole roll", () => {
+    const first = render(<ColorStep />);
+    tab("Whole roll");
+    first.unmount();
+    render(<ColorStep />);
+    expect(screen.getByRole("tab", { name: "This frame" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("stays on Whole roll while moving between frames", () => {
+    render(<ColorStep />);
+    tab("Whole roll");
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(useStore.getState().selectedFrameId).toBe("f2");
+    expect(screen.getByRole("tab", { name: "Whole roll" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("says 1 frame for a one-frame roll", () => {
+    useStore.setState((s) => ({ roll: { ...s.roll!, frames: s.roll!.frames.slice(0, 1) } }));
+    render(<ColorStep />);
+    tab("Whole roll");
+    expect(screen.getByText("Changes apply to all 1 frame")).toBeInTheDocument();
+  });
+});
+
+describe("ColorStep Whites and Blacks", () => {
+  const setFrameTrims = (black_trim: Adjust["black_trim"], white_trim: Adjust["white_trim"]) =>
+    useStore.setState((s) => ({
+      roll: { ...s.roll!, frames: s.roll!.frames.map((f) => (f.id === "f1" ? { ...f, adjust: { ...zero, black_trim, white_trim } } : f)) },
+    }));
+
+  it("Whites +10 lowers all three white trims by 0.02, with one history entry", async () => {
+    const save = vi.spyOn(mockApi, "setFrameAdjust");
+    render(<ColorStep />);
+    slide("Whites", "10");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(lastOf(save.mock.calls)[2].white_trim).toEqual([-0.02, -0.02, -0.02]);
+    expect(lastOf(save.mock.calls)[2].black_trim).toEqual([0, 0, 0]);
+    expect(readout("Whites")).toHaveTextContent("+10");
+    const last = lastOf(useStore.getState().history);
+    expect(last.label).toBe("Frame · Whites");
+    expect(last.detail).toBe("+10");
+    expect(useStore.getState().history).toHaveLength(1);
+  });
+
+  it("Blacks +10 in Whole roll lowers all three roll black trims by 0.02", async () => {
+    const save = vi.spyOn(mockApi, "setRollAdjust");
+    render(<ColorStep />);
+    tab("Whole roll");
+    slide("Blacks", "10");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(lastOf(save.mock.calls)[1].black_trim).toEqual([-0.02, -0.02, -0.02]);
+    expect(lastOf(useStore.getState().history).label).toBe("Roll · Blacks");
+    expect(screen.getByText("+10 roll 0 frame")).toBeInTheDocument();
+  });
+
+  it("stops when the first channel reaches its limit, and shows the mean", async () => {
+    setFrameTrims([0.19, 0, 0], [0, 0, 0]);
+    const save = vi.spyOn(mockApi, "setFrameAdjust");
+    render(<ColorStep />);
+    expect(readout("Blacks")).toHaveTextContent("−32");
+    slide("Blacks", "-100");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(lastOf(save.mock.calls)[2].black_trim).toEqual([0.2, 0.01, 0.01]);
+    expect(readout("Blacks")).toHaveTextContent("−37");
+  });
+
+  it("double-click sets the mean to zero and keeps the channel differences", async () => {
+    setFrameTrims([0, 0, 0], [0.05, 0, -0.05]);
+    const save = vi.spyOn(mockApi, "setFrameAdjust");
+    const { unmount } = render(<ColorStep />);
+    expect(readout("Whites")).toHaveTextContent("0");
+    fireEvent.doubleClick(slider("Whites"));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(useStore.getState().roll!.frames[0].adjust.white_trim).toEqual([0.05, 0, -0.05]);
+    expect(useStore.getState().history).toHaveLength(0);
+    unmount();
+    save.mockClear();
+
+    setFrameTrims([0, 0, 0], [0.06, 0.03, 0]);
+    render(<ColorStep />);
+    expect(readout("Whites")).toHaveTextContent("−15");
+    fireEvent.doubleClick(slider("Whites"));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(lastOf(save.mock.calls)[2].white_trim).toEqual([0.03, 0, -0.03]);
+    expect(readout("Whites")).toHaveTextContent("0");
+  });
+
+  it("Undo after a Whites move restores the trims", async () => {
+    setFrameTrims([0, 0, 0], [0.01, 0, -0.01]);
+    const save = vi.spyOn(mockApi, "setFrameAdjust");
+    render(<ColorStep />);
+    slide("Whites", "20");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(lastOf(save.mock.calls)[2].white_trim).toEqual([-0.03, -0.04, -0.05]);
+    click("Undo");
+    await waitFor(() => expect(lastOf(save.mock.calls)[2].white_trim).toEqual([0.01, 0, -0.01]));
+  });
+
+  it("moves the shown points with the trims (mock analysis follows them)", async () => {
+    render(<ColorStep />);
+    click("Black and white points");
+    await waitFor(() => expect(readout("Red white")).toHaveTextContent("0.900"));
+    slide("Whites", "10");
+    await waitFor(() => expect(readout("Red white")).toHaveTextContent("0.880"));
+    expect(readout("Green white")).toHaveTextContent("0.730");
   });
 });

@@ -96,17 +96,18 @@ section:not(.closed) > .hd .hd-tog .chev { transform: rotate(90deg); }
 .num { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 2px; box-sizing: border-box; background: var(--well); border-radius: 3px; padding: 3px 6px; font: 400 13px var(--font-mono); color: var(--ink); white-space: nowrap; user-select: none; }
 .num small { font: 400 11px var(--font-mono); color: var(--dim); }
 
-/* Slider: the value is a red readout in a black box. */
+/* Slider: the value is a red readout in a black box. A screen may recolor its sliders
+   by setting --sld-accent and --sld-glow on an ancestor. */
 .sld { display: grid; grid-template-columns: 88px 1fr 60px; align-items: center; column-gap: 10px; min-height: 30px; }
 .sld > label { font: 400 13px var(--font-sans); }
 .sld .note { grid-column: 2 / 4; font: 400 11px var(--font-mono); color: var(--dim); margin: -4px 0 4px; }
-.sld .num { font: 500 13px var(--font-mono); color: var(--red); text-shadow: 0 0 8px rgba(255, 70, 40, .7); }
+.sld .num { font: 500 13px var(--font-mono); color: var(--sld-accent, var(--red)); text-shadow: 0 0 8px var(--sld-glow, rgba(255, 70, 40, .7)); }
 .trk { position: relative; height: 18px; display: flex; align-items: center; }
 .trk::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; height: 2px; background: #333; pointer-events: none; }
 .trk .tick { position: absolute; top: 5px; height: 8px; width: 1px; background: #333; pointer-events: none; }
-.trk .fill { position: absolute; top: 8px; height: 2px; background: var(--red); pointer-events: none; }
+.trk .fill { position: absolute; top: 8px; height: 2px; background: var(--sld-accent, var(--red)); pointer-events: none; }
 .trk input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0; background: transparent; cursor: pointer; position: relative; }
-.trk input[type="range"]:focus-visible { outline: 1px solid var(--red); outline-offset: 0; border-radius: 2px; }
+.trk input[type="range"]:focus-visible { outline: 1px solid var(--sld-accent, var(--red)); outline-offset: 0; border-radius: 2px; }
 .trk input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: transparent; }
 .trk input[type="range"]::-moz-range-track { height: 2px; background: transparent; }
 .trk input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border-radius: 50%; background: #ddd5cc; border: 0; position: relative; z-index: 1; }
