@@ -39,6 +39,18 @@ Measured with the speed check above (test profile, unoptimized, on the owner's M
 
 Import decodes each RAW at half size for its proxy, on 4 threads; only one LibRaw call runs at a time. Export decodes at full size, on 2 threads. The `fng` CLI does the same: `detect`, `convert` and `batch` detect and analyze on a half-size decode and decode at full size only for the written positive.
 
+## Auto-rotate
+
+After a frame is detected and converted at import, the orientation model in `crates/fng-orient` (EfficientNetV2-S, MIT, run with the pure-Rust `tract`; see `crates/fng-orient/model/NOTICE.md`) looks at the positive, turned four ways. When it is confident (0.75 or more) the frame's rotation is set upright; otherwise the frame is left as scanned and the Frame screen shows "Check rotation". The Frame screen's More menu has "Auto-rotate roll" (frames turned by hand are skipped) and "Rotation is right". It adds about 0.3 s per frame to an import (release build) and about 60 MB to the app binary (the 40 MB model plus the runtime).
+
+```sh
+# Which way up: prints <file> <turn> <confidence> per image
+cargo run --release -p fng-cli -- orient <image>...
+
+# Real scans end to end: imports them with the model and writes each frame's preview to the folder
+FNG_ORIENT_SCANS="<scan>:<scan>" FNG_ORIENT_OUT=<folder> cargo test --release -p fng-app --test orient -- --ignored --nocapture
+```
+
 ## Shortcuts
 
 `mod` is Cmd (Ctrl elsewhere). Keys typed into a text field are ignored except `mod` combinations.
