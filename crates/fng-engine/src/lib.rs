@@ -5,6 +5,7 @@ pub mod convert;
 pub mod decode;
 pub mod export;
 pub mod frame;
+pub mod names;
 pub mod types;
 pub mod warp;
 

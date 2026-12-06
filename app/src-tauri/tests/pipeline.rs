@@ -625,6 +625,22 @@ fn export_roll_folder_name_is_one_safe_folder_and_never_overwrites() {
 }
 
 #[test]
+fn export_roll_folder_avoids_windows_device_names_and_trailing_dots() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let chosen = env.dir.path().join("chosen");
+    for (name, folder) in [("CON", "CON-"), ("Summer..", "Summer"), ("nul.roll", "nul-.roll")] {
+        let info = fng_library::RollInfo { name: name.into(), ..Default::default() };
+        set_roll_info(&env.state, &rid, &info).unwrap();
+        let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), Some(chosen.clone()), true, |_| {}).unwrap();
+        assert_eq!(PathBuf::from(&out.dest_dir), chosen.join(folder));
+        assert_eq!(sorted_dir(&chosen.join(folder)), vec!["a.jpg", "b.jpg"]);
+    }
+}
+
+#[test]
 fn set_roll_info_updates_roll_and_summary_and_refuses_bad_labels() {
     let env = setup();
     let rid = roll_t(&env).roll.id;

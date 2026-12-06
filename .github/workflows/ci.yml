@@ -1,0 +1,225 @@
+name: CI
+
+on:
+  push:
+    branches: [main, windows-port]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # One real RAW for the LibRaw decode test and the CLI smoke step: Fujifilm FinePix S5000,
+  # raw.pixls.us, CC0 1.0 (public domain dedication).
+  RAW_SAMPLE_URL: https://raw.pixls.us/getfile.php/2726/nice/Fujifilm%20-%20FinePix%20S5000%20-%204%3A3.RAF
+  RAW_SAMPLE_SHA256: dabd5e74521a6980156be9fd4b88d0c37b0fe4d0e0e6f5c12db8cffff1b76297
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VCPKG_COMMIT: 0e54c56a29db185d784a3afeb864b8ca822c1866
+      VCPKG_ROOT: C:\fng-vcpkg
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      # LibRaw for the static CRT (x64-windows-static, release only), built once per vcpkg commit
+      # and triplet file and kept as a cache of the installed tree.
+      - name: Restore LibRaw (vcpkg)
+        id: vcpkg-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            C:\fng-vcpkg\installed
+            C:\fng-vcpkg\.vcpkg-root
+          key: vcpkg-libraw-${{ env.VCPKG_COMMIT }}-${{ hashFiles('.github/vcpkg-triplets/*.cmake') }}
+
+      - name: Build LibRaw with vcpkg
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
+          git -C $env:VCPKG_ROOT checkout $env:VCPKG_COMMIT
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+          & "$env:VCPKG_ROOT\vcpkg.exe" install libraw:x64-windows-static `
+            --overlay-triplets="$env:GITHUB_WORKSPACE\.github\vcpkg-triplets" --clean-after-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem "$env:VCPKG_ROOT\installed\x64-windows-static\lib"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install front-end dependencies
+        run: pnpm -C app install --frozen-lockfile
+
+      - name: Fetch the RAW sample
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\raw" | Out-Null
+          $raw = "$env:RUNNER_TEMP\raw\sample.RAF"
+          Invoke-WebRequest -Uri $env:RAW_SAMPLE_URL -OutFile $raw
+          $sha = (Get-FileHash $raw -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne $env:RAW_SAMPLE_SHA256) { throw "RAW sample checksum $sha" }
+          "FNG_RAW_SAMPLE=$raw" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Front-end tests
+        run: pnpm -C app exec vitest run
+
+      - name: Type check
+        # Run after an earlier test step fails too, so one run shows every failure.
+        if: ${{ !cancelled() }}
+        run: pnpm -C app exec tsc --noEmit
+
+      - name: Rust tests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace
+
+      - name: LibRaw decode of a real RAW under a non-ASCII folder
+        if: ${{ !cancelled() }}
+        run: cargo test -p fng-engine raw_sample -- --ignored --nocapture
+
+      - name: CLI smoke (decode, detect, convert) under a non-ASCII folder
+        if: ${{ !cancelled() }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "Zoë Ünïcødé 写真"
+          New-Item -ItemType Directory -Force "$dir\in" | Out-Null
+          python .github/scripts/make_scan.py "$dir\in\négatif.png"
+          Copy-Item $env:FNG_RAW_SAMPLE "$dir\in\Fuji S5000.RAF"
+          $fng = "target\debug\fng.exe"
+          & $fng detect "$dir\in\négatif.png" "$dir\detect.jpg"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fng convert "$dir\in\négatif.png" "$dir\positive.jpg"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fng convert "$dir\in\Fuji S5000.RAF" "$dir\raw-positive.jpg"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fng batch "$dir\in" "$dir\batch"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem -Recurse $dir | Format-Table FullName, Length
+          foreach ($f in "detect.jpg", "positive.jpg", "raw-positive.jpg") {
+            if ((Get-Item "$dir\$f").Length -lt 1000) { throw "$f is too small" }
+          }
+          if ((Get-ChildItem "$dir\batch" -File).Count -lt 2) { throw "batch wrote fewer than 2 files" }
+
+      - name: Build the installer (NSIS)
+        if: ${{ !cancelled() }}
+        run: pnpm -C app tauri build --bundles nsis
+
+      - name: Check the installer is self-contained
+        run: |
+          $installer = Get-ChildItem target\release\bundle\nsis\*.exe | Select-Object -First 1
+          "Installer: $($installer.Name) $([math]::Round($installer.Length / 1MB, 2)) MB"
+          7z l $installer.FullName
+          7z x $installer.FullName "-o$env:RUNNER_TEMP\unpacked" -y | Out-Null
+          $app = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter *.exe |
+            Where-Object { $_.Name -notmatch '^uninstall' } | Select-Object -First 1
+          "App executable in the installer: $($app.Name) $([math]::Round($app.Length / 1MB, 2)) MB"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -find "**\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $deps = & $dumpbin /nologo /dependents $app.FullName
+          $deps
+          $dlls = $deps | Where-Object { $_ -match '\.dll\s*$' } | ForEach-Object { $_.Trim().ToLower() }
+          $bad = $dlls | Where-Object { $_ -match 'raw|lcms|jasper|zlib|msvcp|vcruntime|vcomp' }
+          if ($bad) { throw "dynamic dependencies that are not part of Windows: $bad" }
+          "No LibRaw, codec or C++ runtime DLL is imported: LibRaw is linked into $($app.Name)."
+          # Supporting evidence: LibRaw's camera-maker table, which identify() reads, is in the binary.
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($app.FullName))
+          "LibRaw maker table string 'AgfaPhoto' present: $($text.Contains('AgfaPhoto'))"
+
+      - name: Launch the app for 15 seconds
+        run: |
+          $p = Start-Process -FilePath target\release\fng-app.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "the app exited with code $($p.ExitCode)" }
+          "Still running after 15 s; main window: '$($p.MainWindowTitle)'"
+          Stop-Process -Id $p.Id
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-negative-guide-windows-x64-setup
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build the Lightroom helper (no LibRaw)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build -p fng-lr --release --target-dir target/lr
+          python .github/scripts/make_scan.py "$env:RUNNER_TEMP\lr-scan.png"
+          & target\lr\release\fng-lr.exe analyze "$env:RUNNER_TEMP\lr-scan.png" --json
+          if ($LASTEXITCODE -ne 0) { throw "fng-lr failed" }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: fng-lr-windows-x64
+          path: target/lr/release/fng-lr.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LibRaw
+        run: brew install libraw pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install front-end dependencies
+        run: pnpm -C app install --frozen-lockfile
+
+      - name: Fetch the RAW sample
+        run: |
+          mkdir -p "$RUNNER_TEMP/raw"
+          curl -sSfL -o "$RUNNER_TEMP/raw/sample.RAF" "$RAW_SAMPLE_URL"
+          echo "$RAW_SAMPLE_SHA256  $RUNNER_TEMP/raw/sample.RAF" | shasum -a 256 -c -
+          echo "FNG_RAW_SAMPLE=$RUNNER_TEMP/raw/sample.RAF" >> "$GITHUB_ENV"
+
+      - name: Front-end tests
+        run: pnpm -C app exec vitest run
+
+      - name: Type check
+        run: pnpm -C app exec tsc --noEmit
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+      - name: LibRaw decode of a real RAW under a non-ASCII folder
+        run: cargo test -p fng-engine raw_sample -- --ignored --nocapture

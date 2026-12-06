@@ -1,8 +1,6 @@
 //! Decoding RAW and raster scans, and proxies.
 
 #[cfg(feature = "raw")]
-use std::ffi::CString;
-#[cfg(feature = "raw")]
 use std::os::raw::c_int;
 use std::os::raw::c_char;
 use std::path::Path;
@@ -159,16 +157,54 @@ struct FngRawInfo {
     timestamp: i64,
 }
 
+/// The shim's path character: UTF-16 `wchar_t` on Windows, UTF-8 bytes elsewhere.
+#[cfg(all(feature = "raw", windows))]
+type PathChar = u16;
+#[cfg(all(feature = "raw", not(windows)))]
+type PathChar = c_char;
+
 #[cfg(feature = "raw")]
 extern "C" {
-    fn fng_raw_decode(path: *const c_char, half: c_int) -> FngRawImage;
-    fn fng_raw_info(path: *const c_char) -> FngRawInfo;
+    fn fng_raw_decode(path: *const PathChar, half: c_int) -> FngRawImage;
+    fn fng_raw_info(path: *const PathChar) -> FngRawInfo;
     fn fng_raw_free(data: *mut u16);
 }
 
+/// The path as LibRaw opens it, nul-terminated.
+#[cfg(all(feature = "raw", not(windows)))]
+fn c_path(path: &Path) -> Result<Vec<PathChar>, EngineError> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.contains(&0) {
+        return Err(EngineError::Decode(format!("{}: path contains a nul byte", path.display())));
+    }
+    Ok(bytes.iter().map(|&b| b as PathChar).chain(std::iter::once(0)).collect())
+}
+
+/// The path as LibRaw opens it, nul-terminated UTF-16. An existing file is canonicalized to its
+/// `\\?\` form, so paths past the 260-character limit open too.
+#[cfg(all(feature = "raw", windows))]
+fn c_path(path: &Path) -> Result<Vec<PathChar>, EngineError> {
+    use std::os::windows::ffi::OsStrExt;
+    let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let wide: Vec<u16> = full.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
+        return Err(EngineError::Decode(format!("{}: path contains a nul character", path.display())));
+    }
+    Ok(wide.into_iter().chain(std::iter::once(0)).collect())
+}
+
+/// LibRaw's `LIBRAW_IO_ERROR`: the file could not be opened or read.
 #[cfg(feature = "raw")]
-fn c_path(path: &Path) -> Result<CString, EngineError> {
-    CString::new(path.to_string_lossy().as_bytes()).map_err(|e| EngineError::Decode(e.to_string()))
+const LIBRAW_IO_ERROR: i32 = -100_009;
+
+#[cfg(feature = "raw")]
+fn libraw_error(path: &Path, code: i32) -> EngineError {
+    if code == LIBRAW_IO_ERROR {
+        EngineError::Decode(format!("LibRaw could not open {} (LibRaw error {code})", path.display()))
+    } else {
+        EngineError::Decode(format!("LibRaw error {code}"))
+    }
 }
 
 #[cfg(feature = "raw")]
@@ -180,8 +216,7 @@ fn raw_info(path: &Path) -> Result<FngRawInfo, EngineError> {
         unsafe { fng_raw_info(c_path.as_ptr()) }
     };
     if info.error != 0 {
-        let error = info.error;
-        return Err(EngineError::Decode(format!("LibRaw error {error}")));
+        return Err(libraw_error(path, info.error));
     }
     Ok(info)
 }
@@ -200,8 +235,7 @@ fn decode_raw(path: &Path, size: RawSize) -> Result<Image16, EngineError> {
         if !raw.data.is_null() {
             unsafe { fng_raw_free(raw.data) };
         }
-        let error = raw.error;
-        return Err(EngineError::Decode(format!("LibRaw error {error}")));
+        return Err(libraw_error(path, raw.error));
     }
     let n = raw.width as usize * raw.height as usize * 3;
     let data = unsafe { std::slice::from_raw_parts(raw.data, n) }.to_vec();
@@ -366,6 +400,56 @@ mod tests {
         let path = dir.path().join("bad.raf");
         std::fs::write(&path, "not an image").unwrap();
         assert!(matches!(scan_info(&path), Err(EngineError::Decode(_))));
+    }
+
+    #[test]
+    fn decode_raw_missing_file_is_io_error() {
+        let dir = tempfile::tempdir().unwrap();
+        match scan_info(&dir.path().join("missing.raf")) {
+            Err(EngineError::Decode(m)) => assert!(m.contains("-100009"), "{m}"),
+            other => panic!("expected a Decode error, got {other:?}"),
+        }
+    }
+
+    /// A folder and file name outside ASCII (and outside any ANSI code page) reach LibRaw intact:
+    /// the file opens and LibRaw rejects its content, instead of failing to open it.
+    #[test]
+    fn decode_raw_opens_non_ascii_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("Zoë Ünïcødé 写真");
+        std::fs::create_dir_all(&sub).unwrap();
+        let path = sub.join("négatif ñ.raf");
+        std::fs::write(&path, vec![0x55u8; 4096]).unwrap();
+        for result in [scan_info(&path).map(|_| ()), decode_file(&path).map(|_| ())] {
+            match result {
+                Err(EngineError::Decode(m)) => {
+                    assert!(m.starts_with("LibRaw error"), "{m}");
+                    assert!(!m.contains("-100009"), "LibRaw could not open the file: {m}");
+                }
+                other => panic!("expected a Decode error, got {other:?}"),
+            }
+        }
+    }
+
+    /// One real RAW file, `FNG_RAW_SAMPLE`, copied under a non-ASCII folder and decoded there.
+    /// CI fetches a CC0 sample for it; locally `FNG_RAW_SAMPLE=<file.raf> cargo test -p fng-engine raw_sample -- --ignored`.
+    #[test]
+    #[ignore = "needs FNG_RAW_SAMPLE"]
+    fn decode_raw_sample_under_non_ascii_path() {
+        let src = std::path::PathBuf::from(std::env::var("FNG_RAW_SAMPLE").expect("FNG_RAW_SAMPLE"));
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("Zoë Ünïcødé 写真");
+        std::fs::create_dir_all(&sub).unwrap();
+        let path = sub.join(format!("négatif.{}", src.extension().unwrap().to_string_lossy()));
+        std::fs::copy(&src, &path).unwrap();
+        let info = scan_info(&path).unwrap();
+        let full = decode_file(&path).unwrap();
+        assert_eq!((info.width, info.height), (full.width, full.height));
+        assert!(full.width > 500 && full.height > 500, "{}x{}", full.width, full.height);
+        assert!(full.data.iter().any(|&v| v > 0));
+        let half = decode_file_sized(&path, RawSize::Half).unwrap();
+        assert!((half.width as i64 - (full.width / 2) as i64).abs() <= 2, "{} vs {}", half.width, full.width);
+        eprintln!("decoded {} ({}): {}x{}", src.display(), info.meta.camera, full.width, full.height);
     }
 
     #[test]

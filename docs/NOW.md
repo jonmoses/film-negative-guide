@@ -8,8 +8,8 @@
 Nothing.
 
 ## Next
-- Auto-rotate frames upright by horizon or subject detection.
+- Try the Windows installer on a real PC; sign both apps.
+- First run of the Lightroom plug-in in Lightroom Classic.
 - Tone curves.
 - Single-frame detection on 35mm strips.
-- Windows build, signing, licensing.
-- Photoshop plugin.
+- Licensing; Photoshop plugin.

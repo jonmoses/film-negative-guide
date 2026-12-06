@@ -4,6 +4,7 @@ import { mockApi, resetMock } from "../api/mock";
 import type { Adjust, AdjustOverride, ViewRequest } from "../api";
 import { useStore, initialState } from "../store";
 import ColorStep from "./ColorStep";
+import { setPlatform } from "../lib/platform";
 
 beforeEach(async () => {
   resetMock();
@@ -296,6 +297,26 @@ describe("ColorStep", () => {
     expect(container.querySelector(".cs")).toHaveAttribute("data-scope", "frame");
     openMore();
     expect(menuItem("Reset frame")).toBeInTheDocument();
+  });
+
+  it("on Windows labels the shortcuts with Ctrl and Ctrl+C / Ctrl+V copy and paste", async () => {
+    setPlatform("windows");
+    const f1: Adjust = { ...zero, vividness: 2.5 };
+    useStore.setState((s) => ({
+      roll: { ...s.roll!, frames: s.roll!.frames.map((f) => (f.id === "f1" ? { ...f, adjust: f1 } : f)) },
+    }));
+    const spy = vi.spyOn(mockApi, "setFrameAdjust");
+    const { container } = render(<ColorStep />);
+    expect(container.textContent).not.toMatch(/[⌘⇧]/);
+    expect(screen.getByText("Ctrl+Shift+T")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "c", ctrlKey: true });
+    expect(useStore.getState().clipboard).toEqual(f1);
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f2", f1));
+    openMore();
+    expect(within(screen.getByRole("menu")).getByText("Ctrl+C")).toBeInTheDocument();
+    expect(within(screen.getByRole("menu")).getByText("Ctrl+V")).toBeInTheDocument();
   });
 
   it("opens the tuning panel with Cmd+Shift+T and changes the clip rule", async () => {

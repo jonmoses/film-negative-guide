@@ -1,10 +1,11 @@
 # Film Negative Guide
 
-Film Negative Guide (FNG) is a Mac app that turns camera scans of color film negatives into finished positives. It imports RAW, TIFF, JPEG or PNG scans as a roll or as loose frames, finds each frame's corners on its own, converts the negatives to positives with roll-wide and per-frame adjustments, and exports them with presets.
+Film Negative Guide (FNG) is a desktop app for macOS and Windows that turns camera scans of color film negatives into finished positives. It imports RAW, TIFF, JPEG or PNG scans as a roll or as loose frames, finds each frame's corners on its own, converts the negatives to positives with roll-wide and per-frame adjustments, and exports them with presets.
 
 ## Prerequisites
 
-- `brew install libraw`
+- macOS: `brew install libraw pkg-config`
+- Windows: see [Windows](#windows) below
 - Rust (stable, with Cargo)
 - Node
 - pnpm
@@ -27,6 +28,39 @@ FNG_SAMPLES="/Users/jonmoses/film-negative-guide/samples" cargo test -p fng-cli 
 # Speed check: imports the 36 samples as one roll, then exports 4 frames with Highest Quality
 FNG_SAMPLES="/Users/jonmoses/film-negative-guide/samples" cargo test -p fng-app --test speed -- --ignored --nocapture
 ```
+
+## Windows
+
+Windows x64 builds the same app from the same code; CI (`.github/workflows/ci.yml`, job `windows`) builds, tests and packages it on every push to `main` and `windows-port` and on pull requests.
+
+Prerequisites:
+
+- Visual Studio 2022 Build Tools with "Desktop development with C++" (MSVC and the Windows SDK)
+- Rust stable, MSVC toolchain (`x86_64-pc-windows-msvc`)
+- Node and pnpm
+- LibRaw through vcpkg, built for the static C runtime:
+
+```powershell
+git clone https://github.com/microsoft/vcpkg C:\vcpkg
+C:\vcpkg\bootstrap-vcpkg.bat
+C:\vcpkg\vcpkg install libraw:x64-windows-static
+$env:VCPKG_ROOT = "C:\vcpkg"
+```
+
+`.cargo/config.toml` builds Windows with `+crt-static`, so the `vcpkg` crate links the `x64-windows-static` LibRaw (and its lcms2, jasper and zlib) into the executable; the installed app needs no LibRaw DLL and no Visual C++ redistributable. CI uses `.github/vcpkg-triplets/x64-windows-static.cmake` (release libraries only) to save build time.
+
+Build and test exactly as above (`cargo test --workspace`, `pnpm -C app test`, `pnpm -C app tauri dev`). The installer:
+
+```powershell
+pnpm -C app tauri build --bundles nsis
+# target\release\bundle\nsis\Film Negative Guide_<version>_x64-setup.exe
+```
+
+It installs per user (no administrator rights) and downloads the WebView2 runtime only if Windows lacks it. It is not signed, so SmartScreen warns on first run. CI uploads it as the artifact `film-negative-guide-windows-x64-setup`: `gh run download <run-id> -n film-negative-guide-windows-x64-setup`.
+
+On Windows the app keeps the native title bar, shortcuts use Ctrl where macOS uses Cmd, and "Show in Explorer" replaces "Show in Finder". Settings live in `%APPDATA%\com.filmnegativeguide.fng\config.json`; the library defaults to `<Pictures>\Film Negative Guide`.
+
+CI also decodes one real RAW, a CC0 Fujifilm FinePix S5000 RAF from raw.pixls.us, under a non-ASCII folder (`FNG_RAW_SAMPLE=<file> cargo test -p fng-engine raw_sample -- --ignored`).
 
 ## Speed
 
@@ -57,7 +91,7 @@ FNG_ORIENT_SCANS="<scan>:<scan>" FNG_ORIENT_OUT=<folder> cargo test --release -p
 
 ## Shortcuts
 
-`mod` is Cmd (Ctrl elsewhere). Keys typed into a text field are ignored except `mod` combinations.
+`mod` is Cmd on macOS and Ctrl on Windows; the labels in the app follow the platform. Keys typed into a text field are ignored except `mod` combinations.
 
 | Screen | Key | Action |
 | --- | --- | --- |
@@ -94,7 +128,7 @@ FNG_ORIENT_SCANS="<scan>:<scan>" FNG_ORIENT_OUT=<folder> cargo test --release -p
   .cache/<roll_id>/<frame_id>.tif    16-bit RGB proxy, long edge 1600
 ```
 
-Settings live in `<config_dir>/com.filmnegativeguide.fng/config.json`.
+Settings live in `<config_dir>/com.filmnegativeguide.fng/config.json` (`~/Library/Application Support` on macOS, `%APPDATA%` on Windows).
 
 ## Tuning panel
 

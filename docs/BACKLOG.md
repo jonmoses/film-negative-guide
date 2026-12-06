@@ -10,11 +10,9 @@ One line per item: `- YYYY-MM-DD · what · why: ... · from: plan-slug`. Pruned
 - 2026-12-05 · Corner editor saves on every key repeat · why: safe since the roll lock, but each save rescans every roll.json, so it slows with library size · from: fng-first-build
 - 2026-12-05 · Disk-image packaging, signing, notarization and bundling LibRaw into the app · why: the built app links Homebrew LibRaw and runs only on this Mac · from: fng-first-build
 - 2026-12-05 · Click through the new interface end to end on real scans · why: the screens were tested against the simulated backend only · from: fng-lights-on
-- 2026-12-05 · Auto-rotate each frame upright from picture content (horizon or subject detection), no roll default · why: owner's requirement; a simple sky-side guess got 6 of 11 Lomography frames, so it needs a better detector · from: fng-lights-on
 - 2026-12-05 · "Match to frame", "Save as look" and a luma histogram · why: shown in the approved mockup, left out of this build · from: fng-lights-on
 - 2026-12-05 · A scan that fails to decode leaves its copy in Originals/ with no frame in the roll · why: originals are never deleted; nothing lists the orphan · from: fng-lights-on
 - 2026-12-05 · Show the embedded camera preview instantly at import, decode in the background · why: the next speed lever if 1.3 s a frame is not enough · from: fng-lights-on
-- 2026-12-05 · Auto-rotate trial: Apple's scene classifier picked the right turn on about 28 of 36 samples, face and person detection were unreliable · why: the classifier is the usable signal on Mac; a horizon finder and a Windows detector are untried (.maktub/notes/auto-rotate-spike.md) · from: interface-round-2
 - 2026-12-05 · Tone curves · why: owner wants adjustments by slider or curve; only sliders exist · from: interface-round-2
 - 2026-12-05 · 35mm frames may still convert washed out · why: the inner-frame measurement cannot help while the crop is the whole strip with sprocket holes · from: interface-round-2
 - 2026-12-05 · Try pinch zoom, Full quality load time and the date picker in the installed app · why: zoom, full quality and roll labels were checked only on the simulated backend · from: interface-round-2
@@ -22,3 +20,11 @@ One line per item: `- YYYY-MM-DD · what · why: ... · from: plan-slug`. Pruned
 - 2026-12-05 · Frame's More button always shows its red dot (Loupe and Thirds start on); Tuning sliders turn amber in Whole roll mode · why: both follow the rules as written but read oddly · from: interface-round-2
 - 2026-12-05 · Export several rolls at once, each into its own folder; export naming tokens for stock, ISO and date shot · why: export by roll handles one roll at a time · from: interface-round-2
 - 2026-12-05 · Export's custom pixel size is still a typed box · why: left typed as an output setting; owner asked only for JPEG quality as a slider · from: interface-round-2
+- 2026-12-06 · Click through the Windows app on a real PC: title bar, dialogs, Show in Explorer, pinch zoom, shortcuts, installer and SmartScreen · why: it was only compiled, tested and launched for 15 seconds on a build server · from: overnight-2026-12-06
+- 2026-12-06 · Sign the Windows installer and the Mac app · why: both are unsigned, so Windows SmartScreen and macOS Gatekeeper warn · from: overnight-2026-12-06
+- 2026-12-06 · First run of the Lightroom plug-in in Lightroom Classic, following lightroom/README.md · why: never run in Lightroom; crop on rotated photos, crop angle sign and curve interpolation are assumptions · from: overnight-2026-12-06
+- 2026-12-06 · Lightroom plug-in: Lightroom's tone and white balance sliders work in reverse after conversion · why: inherent to converting in place without a new file; a camera profile or DNG route would avoid it · from: overnight-2026-12-06
+- 2026-12-06 · Have a lawyer look at the orientation model's license before selling · why: code and weights are labelled MIT, but it was fine-tuned from ImageNet weights on COCO and Kaggle photos whose terms are not certified · from: overnight-2026-12-06
+- 2026-12-06 · Shrink the app: it grew about 59 MB with the orientation model; the release profile in app/src-tauri/Cargo.toml (LTO, strip) is ignored because it is not at the workspace root · why: download size · from: overnight-2026-12-06
+- 2026-12-06 · Auto-rotate leaves fogged and expired 35mm frames marked "Check rotation" (12 of 40 trials) · why: the detector is unsure of them, by design · from: overnight-2026-12-06
+- 2026-12-06 · Measure import and export speed on Windows · why: the speed check needs the owner's sample scans · from: overnight-2026-12-06

@@ -70,9 +70,27 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), LibraryError
     tmp_name.push(format!(".{}.{n}.tmp", std::process::id()));
     let tmp = path.with_file_name(tmp_name);
     fs::write(&tmp, bytes)?;
-    if let Err(e) = fs::rename(&tmp, path) {
+    if let Err(e) = rename_replacing(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e.into());
     }
     Ok(())
+}
+
+/// `fs::rename`, which replaces an existing target on every platform (on Windows through
+/// `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`). On Windows a target another program holds
+/// open without delete sharing (a virus scanner, the search indexer) refuses for a moment with
+/// "access denied", so that error is retried for up to about a second.
+fn rename_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut wait = std::time::Duration::from_millis(10);
+    for _ in 0..7 {
+        match fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            other => return other,
+        }
+    }
+    fs::rename(from, to)
 }

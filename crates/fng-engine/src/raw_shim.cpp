@@ -1,9 +1,17 @@
 #include <libraw/libraw.h>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+// Paths: on Windows the Rust side passes UTF-16 (wchar_t) paths, because LibRaw's narrow
+// open_file goes through the ANSI code page and fails on names outside it; elsewhere UTF-8 bytes.
+#ifdef _WIN32
+typedef wchar_t fng_char;
+#else
+typedef char fng_char;
+#endif
 extern "C" {
 struct FngRawImage { uint16_t* data; uint32_t width; uint32_t height; int32_t error; };
-FngRawImage fng_raw_decode(const char* path, int half) {
+FngRawImage fng_raw_decode(const fng_char* path, int half) {
   FngRawImage out{nullptr, 0, 0, 0};
   LibRaw raw;
   auto& p = raw.imgdata.params;
@@ -33,7 +41,7 @@ struct FngRawInfo {
 static void fng_copy(char* dst, size_t cap, const char* src) {
   std::strncpy(dst, src, cap - 1); dst[cap - 1] = 0;
 }
-FngRawInfo fng_raw_info(const char* path) {
+FngRawInfo fng_raw_info(const fng_char* path) {
   FngRawInfo out;
   std::memset(&out, 0, sizeof(out));
   LibRaw raw;

@@ -162,7 +162,7 @@ section:not(.closed) > .hd .hd-tog .chev { transform: rotate(90deg); }
 
 /* App root */
 .app-root { height: 100%; display: flex; flex-direction: column; }
-/* The window's own bar: the macOS close, minimize and zoom buttons sit in its left 76px. */
+/* The window's own bar, macOS only (App renders it there): the close, minimize and zoom buttons sit in its left 76px. */
 .titlebar { flex: none; height: 28px; padding: 0 76px; display: flex; align-items: center; justify-content: center; background: var(--bg); border-bottom: 1px solid var(--line); font: 400 13px var(--font-sans); color: var(--dim); user-select: none; -webkit-user-select: none; cursor: default; position: relative; z-index: 8; }
 .app-screen { flex: 1; min-height: 0; position: relative; }
 .error, .library-problem { color: var(--amber); }

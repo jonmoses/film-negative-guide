@@ -11,6 +11,7 @@ import { useRollDetails } from "./useRollDetails";
 import { formatBytes, formatShutter } from "../lib/format";
 import { latestOnly } from "../lib/latest";
 import { shortcutKey } from "../lib/shortcuts";
+import { keyLabel } from "../lib/platform";
 import { percent } from "../lib/zoom";
 import Viewer, { type ViewMode, type Zoom } from "./color/Viewer";
 import { CHANNELS, PointsTable, type Point } from "./color/PointsTable";
@@ -477,8 +478,8 @@ export default function ColorStep() {
     { kind: "toggle", label: "Pixel readout", hint: "I", checked: readout, onSelect: () => setReadout((v) => !v) },
     { kind: "toggle", label: "Show negative", hint: "N", checked: view === "negative", onSelect: () => setView((v) => (v === "negative" ? "positive" : "negative")) },
     { kind: "separator" },
-    { label: "Copy settings", hint: "⌘C", onSelect: copy, disabled: !frame },
-    { label: "Paste settings", hint: "⌘V", onSelect: paste, disabled: !frame || !clipboard },
+    { label: "Copy settings", hint: keyLabel("mod+C"), onSelect: copy, disabled: !frame },
+    { label: "Paste settings", hint: keyLabel("mod+V"), onSelect: paste, disabled: !frame || !clipboard },
     { label: "Sync to selected frames", onSelect: () => void syncToSelected(), disabled: others.length === 0 },
     { kind: "separator" },
     { label: "Auto points", onSelect: autoPoints, disabled: !frame },
@@ -643,7 +644,7 @@ export default function ColorStep() {
               ))}
             </ul>
           </Section>
-          <Section title="Tuning" aside="⌘⇧T" collapsible open={tuningOpen} onOpenChange={toggleTuning}>
+          <Section title="Tuning" aside={keyLabel("shift+mod+T")} collapsible open={tuningOpen} onOpenChange={toggleTuning}>
             <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />
           </Section>
           <button type="button" className="tool pan-end" onClick={() => leaving("export")}>Next: Export</button>
@@ -670,7 +671,7 @@ export default function ColorStep() {
           `Render ${renderMs ?? "—"} ms`,
           full ? "Preview: full quality" : "Preview: fast",
         ]}
-        right={["← → frame", "\\ before/after", "Z zoom", "Q full quality", "⇧ drag = fine", "double-click = reset"]}
+        right={["← → frame", "\\ before/after", "Z zoom", "Q full quality", `${keyLabel("shift")} drag = fine`, "double-click = reset"]}
       />
       {details.dialog}
     </div>

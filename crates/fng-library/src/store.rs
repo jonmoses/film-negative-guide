@@ -30,25 +30,11 @@ fn is_supported_ext(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Replaces characters not allowed in folder names with `-`, trims, and
-/// falls back to `Untitled Roll` when empty.
+/// A folder name valid on every platform (`fng_engine::names::portable_name`), or `Untitled Roll`
+/// when that leaves nothing.
 pub fn sanitize(name: &str) -> String {
-    let replaced: String = name
-        .chars()
-        .map(|c| {
-            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
-                '-'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let trimmed = replaced.trim();
-    if trimmed.is_empty() {
-        UNTITLED.to_string()
-    } else {
-        trimmed.to_string()
-    }
+    let portable = fng_engine::names::portable_name(name);
+    if portable.is_empty() { UNTITLED.to_string() } else { portable }
 }
 
 fn read_roll(path: &Path) -> Result<Roll, LibraryError> {
