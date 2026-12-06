@@ -269,4 +269,36 @@ mod tests {
         assert_eq!(neg, [0.0, 1.0, 32768.0 / 65535.0]);
         assert_eq!(pos, [(conv.data[0] >> 8) as u8, (conv.data[1] >> 8) as u8, (conv.data[2] >> 8) as u8]);
     }
+
+    /// A gray ramp: the same value in all three channels, negative x from 0 to 1.
+    fn gray_ramp() -> Image16 {
+        let n = 1000usize;
+        let data = (0..n).flat_map(|i| [src(i as f32 / (n - 1) as f32); 3]).collect();
+        Image16 { width: n as u32, height: 1, data }
+    }
+
+    /// Whites and Blacks in the Color panel rely on these directions.
+    #[test]
+    fn convert_trim_directions_on_gray_ramp() {
+        let f = gray_ramp();
+        let a = analyze(&f, 0.1);
+        let t = Tuning::default();
+        let share_at_max = |adj: &Adjust, c: usize| {
+            let out = convert(&f, &a, adj, &t);
+            out.data.chunks(3).filter(|p| p[c] == u16::MAX).count() as f64 / (out.data.len() / 3) as f64
+        };
+        let darkest = |adj: &Adjust, c: usize| {
+            convert(&f, &a, adj, &t).data.chunks(3).map(|p| p[c]).min().unwrap()
+        };
+        let zero = Adjust::default();
+        let lower_white = Adjust { white_trim: [-0.02; 3], ..Default::default() };
+        let lower_black = Adjust { black_trim: [-0.02; 3], ..Default::default() };
+        for c in 0..3 {
+            // A lower white trim clips more of the highlights.
+            assert!(share_at_max(&lower_white, c) > share_at_max(&zero, c) + 0.01, "white {c}");
+            // A lower black trim lifts the shadows off true black.
+            assert_eq!(darkest(&zero, c), 0, "black {c}");
+            assert!(darkest(&lower_black, c) > 0, "black {c}");
+        }
+    }
 }
