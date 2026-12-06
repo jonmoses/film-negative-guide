@@ -15,6 +15,7 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 - Ranges: vividness -10.0 to 10.0 (step 0.1); exposure -3.00 to 3.00 stops (step 0.05); brightness, temperature and tint -100 to 100 (step 1); black and white point trims -0.2 to 0.2 (step 0.001); straighten -10.0 to 10.0 degrees; inset 0 to 5 percent. A frame's effective adjust is `roll.adjust.combined(&frame.adjust)`.
 - Corners are stored normalized 0..1 in scan coordinates, order TL, TR, BR, BL, before rotation and flip.
 - The automatic profile is neutral: the white point sits 8% of the histogram width above the high edge and the black point 4% below the low edge (`Tuning.white_room`, `black_room`); Whites and Blacks pull them in.
+- Analysis measures only the inner frame, skipping 10% along each edge (`ANALYSIS_MARGIN`), so film border never sets the points.
 - Analysis always runs on the proxy frame, and the same `Analysis` drives both preview and export.
 - Only one LibRaw call runs at a time (RAW_GATE); import decodes at half size, full size is for export and 100% views.
 

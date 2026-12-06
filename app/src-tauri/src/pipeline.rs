@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use fng_engine::analyze::{analyze, clip_shares, Analysis};
+use fng_engine::analyze::{analyze_inner, clip_shares, Analysis};
 use fng_engine::convert::{convert, levels};
 use fng_engine::decode::{decode_file_sized, load_tiff16, make_proxy, save_tiff16, scan_info, RawSize};
 use fng_engine::export::{encode, export_name, resize_long_edge, to_jpeg_bytes};
@@ -190,7 +190,7 @@ pub(crate) fn cached_frame(state: &AppState, roll_id: &str, frame: &Frame) -> Re
     }
     let proxy = load_proxy(&lib, roll_id, frame)?;
     let extracted = Arc::new(extract_frame(&proxy, &frame.geometry, Interp::Bilinear, None));
-    let analysis = Arc::new(analyze(&extracted, edge_percentile));
+    let analysis = Arc::new(analyze_inner(&extracted, edge_percentile));
     cache_frame(state, &frame.id, &frame.geometry, edge_percentile, &extracted, &analysis);
     Ok((extracted, analysis))
 }
@@ -370,7 +370,7 @@ fn process_frames(
 
         emit(frame, "color", None, false, None);
         let extracted = Arc::new(extract_frame(&proxy, &geometry, Interp::Bilinear, None));
-        let analysis = Arc::new(analyze(&extracted, edge_percentile));
+        let analysis = Arc::new(analyze_inner(&extracted, edge_percentile));
         cache_frame(state, &frame.id, &geometry, edge_percentile, &extracted, &analysis);
 
         {
