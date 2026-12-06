@@ -1222,9 +1222,11 @@ dependencies = [
 name = "fng-app"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "fng-engine",
  "fng-library",
  "image",
+ "libc",
  "rayon",
  "serde",
  "serde_json",

@@ -217,3 +217,59 @@ fn paths() {
     assert_eq!(ex, dir.join("Exports/Full-Size"));
     assert!(!ex.exists());
 }
+
+#[test]
+fn import_with_reports_copy_progress() {
+    let src = tempfile::tempdir().unwrap();
+    let lib_dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(lib_dir.path()).unwrap();
+    let files: Vec<PathBuf> =
+        ["a.jpg", "b.png", "c.tif"].iter().map(|n| write(src.path(), n, "x")).collect();
+    let mut calls = Vec::new();
+    lib.import_with(&files, &roll_target("Progress"), &mut |d: usize, t: usize, n: &str| {
+        calls.push((d, t, n.to_string()))
+    })
+    .unwrap();
+    assert_eq!(
+        calls,
+        vec![(1, 3, "a.jpg".to_string()), (2, 3, "b.png".to_string()), (3, 3, "c.tif".to_string())]
+    );
+}
+
+#[test]
+fn roll_summary_counts() {
+    let src = tempfile::tempdir().unwrap();
+    let lib_dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(lib_dir.path()).unwrap();
+    let files = vec![
+        write(src.path(), "a.jpg", "1"),
+        write(src.path(), "b.jpg", "22"),
+        write(src.path(), "c.jpg", "333"),
+        write(src.path(), "d.jpg", "4444"),
+    ];
+    let mut roll = lib.import(&files, &roll_target("Counts")).unwrap().roll;
+    let s = lib.list_rolls().unwrap().into_iter().find(|s| s.id == roll.id).unwrap();
+    assert_eq!(s.scanned_at, roll.created_at);
+
+    // a: pending. b: needs review. c: adjusted. d: exported.
+    for f in roll.frames.iter_mut().skip(1) {
+        f.width = 100;
+        f.height = 80;
+        f.geometry.status = fng_engine::FrameStatus::Auto;
+    }
+    roll.frames[1].geometry.status = fng_engine::FrameStatus::NeedsReview;
+    roll.frames[2].adjust.vividness = 1.0;
+    roll.frames[3].exported_at = Some("2026-12-05T00:00:00Z".to_string());
+    roll.frames[2].meta =
+        Some(fng_engine::ScanMeta { taken_at: Some("2026-11-02T10:00:00Z".to_string()), ..Default::default() });
+    roll.frames[3].meta =
+        Some(fng_engine::ScanMeta { taken_at: Some("2026-11-01T10:00:00Z".to_string()), ..Default::default() });
+    lib.save_roll(&roll).unwrap();
+
+    let s = lib.list_rolls().unwrap().into_iter().find(|s| s.id == roll.id).unwrap();
+    assert_eq!((s.pending, s.needs_review, s.adjusted, s.exported), (1, 1, 1, 1));
+    let ids: Vec<String> = roll.frames[1..].iter().map(|f| f.id.clone()).collect();
+    assert_eq!(s.cover_frame_ids, ids);
+    assert_eq!(s.disk_bytes, 10);
+    assert_eq!(s.scanned_at, "2026-11-01T10:00:00Z");
+}

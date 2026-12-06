@@ -36,6 +36,29 @@ pub fn resize_long_edge(img: &Image16, long_edge: u32) -> Image16 {
     Image16 { width, height, data: out.into_raw() }
 }
 
+/// Resizes to exactly `width` x `height` with a triangle filter.
+pub fn resize_to(img: &Image16, width: u32, height: u32) -> Image16 {
+    let (width, height) = (width.max(1), height.max(1));
+    if (width, height) == (img.width, img.height) {
+        return img.clone();
+    }
+    let out = imageops::resize(&to_buffer16(img), width, height, FilterType::Triangle);
+    let (width, height) = out.dimensions();
+    Image16 { width, height, data: out.into_raw() }
+}
+
+/// File stem for an export: `{name}` original stem, `{roll}` roll name, `{frame}` index padded to 2 digits.
+pub fn export_name(pattern: &str, roll_name: &str, frame_index: usize, original_stem: &str) -> String {
+    let pattern = if pattern.trim().is_empty() { "{name}" } else { pattern };
+    pattern
+        .replace("{name}", original_stem)
+        .replace("{roll}", roll_name)
+        .replace("{frame}", &format!("{frame_index:02}"))
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c })
+        .collect()
+}
+
 pub fn to_jpeg_bytes(img: &Image16, quality: u8) -> Vec<u8> {
     let buf = to_buffer8(img);
     let mut bytes = Vec::new();
@@ -137,5 +160,20 @@ mod tests {
         encode(&gradient(64, 48), &p, &path).unwrap();
         let back = image::open(&path).unwrap();
         assert!(matches!(back, image::DynamicImage::ImageRgb8(_)));
+    }
+
+    #[test]
+    fn export_resize_to() {
+        let r = resize_to(&gradient(40, 30), 17, 50);
+        assert_eq!((r.width, r.height), (17, 50));
+        assert_eq!(r.data.len(), 17 * 50 * 3);
+    }
+
+    #[test]
+    fn export_export_name() {
+        assert_eq!(export_name("{roll}-{frame}", "Slab", 3, "_DSF9316"), "Slab-03");
+        assert_eq!(export_name("", "Slab", 3, "_DSF9316"), "_DSF9316");
+        assert_eq!(export_name("a/b:{name}", "Slab", 3, "_DSF9316"), "a-b-_DSF9316");
+        assert_eq!(export_name("{frame}\\x", "Slab", 12, "s"), "12-x");
     }
 }

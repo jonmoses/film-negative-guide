@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::pipeline::{self, AdjustOverride, AnalysisView, ExportOutcome};
 use crate::state::{self, AppState};
+use crate::view::{self, ExportEstimate, Probe, ThumbKind, ViewRequest};
 
 /// Runs `f` on the blocking thread pool with the managed `AppState`.
 async fn blocking<T, F>(app: AppHandle, f: F) -> Result<T, String>
@@ -47,6 +48,21 @@ pub async fn import_files(app: AppHandle, paths: Vec<PathBuf>, target: ImportTar
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn process_pending(app: AppHandle, roll_id: String) -> Result<ImportResult, String> {
+    blocking(app, move |st, app| {
+        pipeline::process_pending(st, &roll_id, |p| {
+            let _ = app.emit("import-progress", p);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cancel_job(app: AppHandle, job: String) -> Result<(), String> {
+    blocking(app, move |st, _| state::cancel_job(st, &job)).await
 }
 
 #[tauri::command]
@@ -147,4 +163,50 @@ pub async fn export_frames(
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn render_view(
+    app: AppHandle,
+    roll_id: String,
+    frame_id: String,
+    view: ViewRequest,
+    r#override: Option<AdjustOverride>,
+) -> Result<Response, String> {
+    blocking(app, move |st, _| {
+        view::render_view(st, &roll_id, &frame_id, &view, r#override.as_ref()).map(Response::new)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn probe_pixel(
+    app: AppHandle,
+    roll_id: String,
+    frame_id: String,
+    x: f32,
+    y: f32,
+    r#override: Option<AdjustOverride>,
+) -> Result<Probe, String> {
+    blocking(app, move |st, _| view::probe_pixel(st, &roll_id, &frame_id, x, y, r#override.as_ref())).await
+}
+
+#[tauri::command]
+pub async fn get_thumbnail(app: AppHandle, roll_id: String, frame_id: String, kind: ThumbKind) -> Result<Response, String> {
+    blocking(app, move |st, _| view::get_thumbnail(st, &roll_id, &frame_id, kind).map(Response::new)).await
+}
+
+#[tauri::command]
+pub async fn get_frame_size(app: AppHandle, roll_id: String, frame_id: String, geometry: Geometry) -> Result<(u32, u32), String> {
+    blocking(app, move |st, _| view::get_frame_size(st, &roll_id, &frame_id, &geometry)).await
+}
+
+#[tauri::command]
+pub async fn estimate_export(
+    app: AppHandle,
+    roll_id: String,
+    frame_ids: Vec<String>,
+    preset: ExportPreset,
+) -> Result<ExportEstimate, String> {
+    blocking(app, move |st, _| view::estimate_export(st, &roll_id, &frame_ids, &preset)).await
 }

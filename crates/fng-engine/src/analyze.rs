@@ -91,10 +91,58 @@ pub fn levels(analysis: &Analysis, adjust: &Adjust, tuning: &Tuning) -> Levels {
             bl = m - 0.01;
             wh = m + 0.01;
         }
+        bl += adjust.black_trim[c];
+        wh += adjust.white_trim[c];
+        if wh - bl < 0.01 {
+            wh = bl + 0.01;
+        }
         black[c] = bl;
         white[c] = wh;
     }
     Levels { black, white }
+}
+
+/// Per-channel gain of the conversion: color balance times exposure, as `convert` applies it.
+pub(crate) fn channel_gains(adjust: &Adjust) -> [f64; 3] {
+    let t = adjust.temperature as f64;
+    let n = adjust.tint as f64;
+    let e = 2f64.powf(adjust.exposure as f64 / 2.2);
+    [2f64.powf(t / 200.0) * e, 2f64.powf(-n / 200.0) * e, 2f64.powf(-t / 200.0) * e]
+}
+
+/// Share of the channel's histogram mass with `x < t`, bins spread uniformly.
+fn mass_below(h: &[u32], t: f64) -> f64 {
+    let width = 1.0 / BINS as f64;
+    let mut sum = 0.0;
+    for (i, &n) in h.iter().enumerate() {
+        if n == 0 {
+            continue;
+        }
+        let lo = i as f64 * width;
+        let f = ((t - lo) / width).clamp(0.0, 1.0);
+        sum += n as f64 * f;
+    }
+    sum
+}
+
+/// (low, high) clipped percentages per channel, 0..100.
+pub fn clip_shares(analysis: &Analysis, levels: &Levels, adjust: &Adjust) -> ([f32; 3], [f32; 3]) {
+    let gains = channel_gains(adjust);
+    let mut low = [0.0f32; 3];
+    let mut high = [0.0f32; 3];
+    for c in 0..3 {
+        let h = &analysis.hist[c];
+        let total: f64 = h.iter().map(|&n| n as f64).sum();
+        if total == 0.0 {
+            continue;
+        }
+        let black = levels.black[c] as f64;
+        let white = levels.white[c] as f64;
+        let top = black + (white - black) / gains[c];
+        low[c] = (100.0 * mass_below(h, black) / total) as f32;
+        high[c] = (100.0 * (total - mass_below(h, top)) / total) as f32;
+    }
+    (low, high)
 }
 
 #[cfg(test)]
@@ -214,5 +262,63 @@ pub(crate) mod tests {
         let l = levels(&a, &viv(10.0), &tuning(ClipRule::Offset));
         assert!(((l.white[0] - l.black[0]) - 0.02).abs() < 1e-6);
         assert!(((l.white[0] + l.black[0]) / 2.0 - 0.505).abs() < 1e-6);
+    }
+
+    #[test]
+    fn analyze_black_trim_one_channel() {
+        let a = analyze(&spread_frame(), 0.1);
+        let base = levels(&a, &viv(0.0), &tuning(ClipRule::Offset));
+        let adj = Adjust { black_trim: [0.05, 0.0, 0.0], ..Default::default() };
+        let l = levels(&a, &adj, &tuning(ClipRule::Offset));
+        assert!((l.black[0] - (base.black[0] + 0.05)).abs() < 1e-6);
+        assert_eq!(l.white[0], base.white[0]);
+        for c in 1..3 {
+            assert_eq!(l.black[c], base.black[c]);
+            assert_eq!(l.white[c], base.white[c]);
+        }
+    }
+
+    #[test]
+    fn analyze_trim_guard() {
+        let mut a = analyze(&spread_frame(), 0.1);
+        a.lo = [0.50; 3];
+        a.hi = [0.53; 3];
+        let adj = Adjust { black_trim: [0.2; 3], white_trim: [-0.2; 3], ..Default::default() };
+        let l = levels(&a, &adj, &tuning(ClipRule::Offset));
+        for c in 0..3 {
+            assert!(((l.white[c] - l.black[c]) - 0.01).abs() < 1e-6, "{c}: {:?}", l);
+        }
+    }
+
+    fn analysis_from(bins: &[(usize, u32)]) -> Analysis {
+        let mut h = vec![0u32; BINS];
+        for &(i, n) in bins {
+            h[i] += n;
+        }
+        Analysis { hist: [h.clone(), h.clone(), h], lo: [0.0; 3], hi: [1.0; 3] }
+    }
+
+    #[test]
+    fn analyze_clip_shares_low_high() {
+        // 10% at x ~ 0.1, 85% at x ~ 0.5, 5% at x ~ 0.9.
+        let a = analysis_from(&[(102, 100), (512, 850), (921, 50)]);
+        let l = Levels { black: [0.2; 3], white: [0.8; 3] };
+        let (low, high) = clip_shares(&a, &l, &Adjust::default());
+        for c in 0..3 {
+            assert!((low[c] - 10.0).abs() < 0.5, "low {c}: {}", low[c]);
+            assert!((high[c] - 5.0).abs() < 0.5, "high {c}: {}", high[c]);
+        }
+    }
+
+    #[test]
+    fn analyze_clip_shares_rise_with_exposure() {
+        let a = analyze(&spread_frame(), 0.1);
+        let z = Adjust::default();
+        let l = levels(&a, &z, &tuning(ClipRule::Offset));
+        let (_, h0) = clip_shares(&a, &l, &z);
+        let (_, h1) = clip_shares(&a, &l, &Adjust { exposure: 1.0, ..Default::default() });
+        for c in 0..3 {
+            assert!(h1[c] > h0[c] + 1.0, "{c}: {} vs {}", h1[c], h0[c]);
+        }
     }
 }

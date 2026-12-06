@@ -75,45 +75,128 @@ fn mean(img: &image::RgbImage) -> f64 {
     raw.iter().map(|&v| v as f64).sum::<f64>() / raw.len() as f64
 }
 
-#[test]
-fn import_two_pngs() {
-    let env = setup();
-    let calls = Mutex::new(Vec::new());
-    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
-    let result = import_pipeline(&env.state, &env.sources, &target, |p| calls.lock().unwrap().push(p)).unwrap();
-    assert_eq!(result.roll.frames.len(), 2);
-    let lib = fng_library::Library::open(&env.lib_root()).unwrap();
-    for f in &result.roll.frames {
-        assert!(f.width > 0 && f.height > 0);
-        assert_eq!(f.geometry.status, FrameStatus::Auto);
-        assert!(lib.proxy_path(&result.roll.id, &f.id).exists());
-    }
-    let calls = calls.into_inner().unwrap();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls.iter().map(|p| p.done).max(), Some(2));
-    for p in &calls {
-        assert_eq!((p.job.as_str(), p.stage.as_str(), p.total), ("import", "done", 2));
-        assert_eq!(p.roll_id, result.roll.id);
-        assert_eq!(p.fraction, p.done as f32 / 2.0);
-        assert_eq!((p.frame_id.as_ref(), p.eta_ms, p.frame_ms), (None, None, None));
-    }
-    // Saved roll matches.
-    let saved = get_roll(&env.state, &result.roll.id).unwrap();
-    assert_eq!(saved, result.roll);
+fn roll_json(env: &Env) -> fng_library::Roll {
+    let text = std::fs::read_to_string(env.lib_root().join("Rolls").join("T").join("roll.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn target_t() -> ImportTarget {
+    ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() }
 }
 
 #[test]
-fn import_bad_file_is_skipped_but_kept() {
+fn import_emits_stages_in_order() {
     let env = setup();
-    let bad = env.dir.path().join("src").join("bad.jpg");
+    let calls = Mutex::new(Vec::new());
+    let result = import_pipeline(&env.state, &env.sources, &target_t(), |p| calls.lock().unwrap().push(p)).unwrap();
+    assert!(!result.canceled);
+    assert_eq!(result.roll.frames.len(), 2);
+    let calls = calls.into_inner().unwrap();
+    assert_eq!(calls.iter().take(2).map(|p| p.stage.as_str()).collect::<Vec<_>>(), vec!["copying", "copying"]);
+    assert_eq!(calls.iter().filter(|p| p.stage == "copying").count(), 2);
+    for name in ["a.png", "b.png"] {
+        let stages: Vec<&str> =
+            calls.iter().skip(2).filter(|p| p.file_name == name).map(|p| p.stage.as_str()).collect();
+        assert_eq!(stages, vec!["reading", "edges", "color", "done"], "{name}");
+    }
+    for p in &calls {
+        assert_eq!((p.job.as_str(), p.total), ("import", 2));
+    }
+    for w in calls.windows(2) {
+        assert!(w[1].fraction >= w[0].fraction, "{} then {}", w[0].fraction, w[1].fraction);
+    }
+    assert_eq!(calls.last().unwrap().fraction, 1.0);
+    for p in calls.iter().filter(|p| p.stage == "done") {
+        assert_eq!(p.roll_id, result.roll.id);
+        assert!(p.frame_id.is_some() && p.frame_ms.is_some());
+        assert_eq!(p.status, Some(FrameStatus::Auto));
+    }
+    let saved = get_roll(&env.state, &result.roll.id).unwrap();
+    assert_eq!(saved, result.roll);
+    let lib = fng_library::Library::open(&env.lib_root()).unwrap();
+    for f in &saved.frames {
+        assert_eq!(f.width, 600);
+        assert_eq!(f.geometry.status, FrameStatus::Auto);
+        assert!(f.meta.is_some());
+        assert!(lib.proxy_path(&saved.id, &f.id).exists());
+    }
+}
+
+#[test]
+fn import_saves_each_frame_when_done() {
+    let env = setup();
+    let checked = Mutex::new(false);
+    import_pipeline(&env.state, &env.sources, &target_t(), |p| {
+        let mut checked = checked.lock().unwrap();
+        if p.stage == "done" && !*checked {
+            let id = p.frame_id.clone().unwrap();
+            let roll = roll_json(&env);
+            assert_eq!(roll.frames.iter().find(|f| f.id == id).unwrap().width, 600);
+            *checked = true;
+        }
+    })
+    .unwrap();
+    assert!(*checked.lock().unwrap());
+}
+
+#[test]
+fn import_first_event_has_no_eta() {
+    let env = setup();
+    let first = Mutex::new(None);
+    import_pipeline(&env.state, &env.sources, &target_t(), |p| {
+        first.lock().unwrap().get_or_insert(p);
+    })
+    .unwrap();
+    let first = first.into_inner().unwrap().unwrap();
+    assert_eq!(first.eta_ms, None);
+}
+
+#[test]
+fn import_cancel_then_process_pending() {
+    let env = setup();
+    let dones = Mutex::new(0);
+    let result = import_pipeline_threads(&env.state, &env.sources, &target_t(), 1, |p| {
+        if p.stage == "done" {
+            *dones.lock().unwrap() += 1;
+            cancel_job(&env.state, "import").unwrap();
+        }
+    })
+    .unwrap();
+    assert!(result.canceled);
+    assert_eq!(*dones.lock().unwrap(), 1);
+    let widths: Vec<u32> = result.roll.frames.iter().map(|f| f.width).collect();
+    assert_eq!(widths.iter().filter(|&&w| w == 600).count(), 1, "{widths:?}");
+    assert_eq!(widths.iter().filter(|&&w| w == 0).count(), 1, "{widths:?}");
+    let pending = result.roll.frames.iter().find(|f| f.width == 0).unwrap().id.clone();
+
+    let events = Mutex::new(Vec::new());
+    let resumed = process_pending(&env.state, &result.roll.id, |p| events.lock().unwrap().push(p)).unwrap();
+    assert!(!resumed.canceled);
+    assert_eq!(resumed.new_frame_ids, vec![pending]);
+    assert!(resumed.roll.frames.iter().all(|f| f.width == 600));
+    assert_eq!(roll_json(&env), resumed.roll);
+    let events = events.into_inner().unwrap();
+    assert_eq!(events.iter().map(|p| p.stage.as_str()).collect::<Vec<_>>(), vec!["reading", "edges", "color", "done"]);
+    assert_eq!(events.last().unwrap().fraction, 1.0);
+}
+
+#[test]
+fn import_corrupt_file_is_skipped_and_removed_but_kept() {
+    let env = setup();
+    let bad = env.dir.path().join("src").join("bad.png");
     std::fs::write(&bad, "not an image").unwrap();
     let paths = vec![env.sources[0].clone(), bad];
-    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
-    let result = import_pipeline(&env.state, &paths, &target, |_| {}).unwrap();
-    assert_eq!(result.roll.frames.len(), 2);
-    assert_eq!(result.skipped.len(), 1);
-    let bad_frame = result.roll.frames.iter().find(|f| f.file_name == "bad.jpg").unwrap();
-    assert_eq!(bad_frame.width, 0);
+    let stages = Mutex::new(Vec::new());
+    let result = import_pipeline(&env.state, &paths, &target_t(), |p| {
+        stages.lock().unwrap().push((p.file_name.clone(), p.stage.clone()))
+    })
+    .unwrap();
+    assert!(result.skipped.iter().any(|s| s.ends_with("bad.png")), "{:?}", result.skipped);
+    assert!(result.roll.frames.iter().all(|f| f.file_name != "bad.png"));
+    assert!(roll_json(&env).frames.iter().all(|f| f.file_name != "bad.png"));
+    assert_eq!(result.roll.frames.len(), 1);
+    assert!(stages.lock().unwrap().contains(&("bad.png".to_string(), "failed".to_string())));
+    assert!(env.lib_root().join("Rolls").join("T").join("Originals").join("bad.png").exists());
 }
 
 #[test]
@@ -224,8 +307,12 @@ fn export_social_media_never_overwrites() {
     let rid = r.roll.id.clone();
     let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
     let count = Mutex::new(0);
-    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| *count.lock().unwrap() += 1)
-        .unwrap();
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |p| {
+        if p.stage == "done" {
+            *count.lock().unwrap() += 1
+        }
+    })
+    .unwrap();
     assert_eq!(*count.lock().unwrap(), 2);
     let dest = env.lib_root().join("Rolls").join("T").join("Exports").join("Social Media");
     assert_eq!(PathBuf::from(&out.dest_dir), dest);
@@ -386,4 +473,67 @@ fn unavailable_library_root_falls_back() {
     let other = dir.path().join("other");
     set_library_root(&state, other).unwrap();
     assert_eq!(library_problem(&state), None);
+}
+
+#[test]
+fn export_naming_stages_and_exported_at() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let first = r.roll.frames[0].clone();
+    let mut p = preset("Highest Quality");
+    p.naming = "{roll}-{frame}".into();
+    let events = Mutex::new(Vec::new());
+    let out = export_pipeline(&env.state, &rid, &[first.id.clone()], &p, None, |e| events.lock().unwrap().push(e)).unwrap();
+    assert!(!out.canceled);
+    assert_eq!(out.files, vec!["T-01.tif".to_string()]);
+    assert!(Path::new(&out.dest_dir).join("T-01.tif").exists());
+    let events = events.into_inner().unwrap();
+    assert_eq!(events.iter().map(|e| e.stage.as_str()).collect::<Vec<_>>(), vec!["reading", "writing", "done"]);
+    for e in &events {
+        assert_eq!((e.job.as_str(), e.total), ("export", 1));
+        assert_eq!(e.frame_id.as_deref(), Some(first.id.as_str()));
+    }
+    assert!(events[2].frame_ms.is_some());
+    assert_eq!(events[2].fraction, 1.0);
+    let roll = roll_json(&env);
+    let saved = roll.frames.iter().find(|f| f.id == first.id).unwrap();
+    let at = saved.exported_at.clone().expect("exported_at set");
+    assert!(chrono::DateTime::parse_from_rfc3339(&at).is_ok(), "{at}");
+    assert!(roll.frames.iter().filter(|f| f.id != first.id).all(|f| f.exported_at.is_none()));
+}
+
+#[test]
+fn export_cancel_at_first_done() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let out = export_pipeline_threads(&env.state, &rid, &ids, &preset("Social Media"), None, 1, |p| {
+        if p.stage == "done" {
+            cancel_job(&env.state, "export").unwrap();
+        }
+    })
+    .unwrap();
+    assert!(out.canceled);
+    assert_eq!(out.files.len(), 1);
+    assert_eq!(sorted_dir(Path::new(&out.dest_dir)).len(), 1);
+    let roll = roll_json(&env);
+    assert_eq!(roll.frames.iter().filter(|f| f.exported_at.is_some()).count(), 1);
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}).unwrap();
+    assert!(!again.canceled);
+    assert_eq!(again.files.len(), 2);
+}
+
+#[test]
+fn export_pending_frame_is_an_error() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let mut roll = roll_json(&env);
+    roll.frames[0].width = 0;
+    fng_library::Library::open(&env.lib_root()).unwrap().save_roll(&roll).unwrap();
+    let err = export_pipeline(&env.state, &rid, &[roll.frames[0].id.clone()], &preset("Social Media"), None, |_| {})
+        .unwrap_err();
+    assert_eq!(err, format!("{}: not processed yet", roll.frames[0].file_name));
 }
