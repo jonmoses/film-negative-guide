@@ -9,3 +9,4 @@ export { StatusBar } from "./StatusBar";
 export { Thumb, type ThumbProps } from "./Thumb";
 export { Filmstrip, type FilmstripProps } from "./Filmstrip";
 export { Histogram, type HistogramMode } from "./Histogram";
+export { RollDetails, RollFields, ISO_CHOICES, emptyRollInfo, rollInfoOf, labelLine, useFilmStocks, type RollDetailsProps, type RollFieldsProps } from "./RollDetails";

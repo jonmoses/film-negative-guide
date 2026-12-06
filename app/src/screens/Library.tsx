@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { RollSummary } from "../api";
 import { useStore } from "../store";
-import { Menu, ProgressBar, Segmented, Thumb, type MenuItem } from "../ui";
+import { Menu, ProgressBar, RollDetails, Segmented, Thumb, labelLine, type MenuItem } from "../ui";
 import { formatBytes } from "../lib/format";
 import "./library.css";
 
@@ -19,6 +19,8 @@ function readView(): View {
 }
 
 const day = (r: RollSummary) => r.scanned_at.slice(0, 10);
+/** The date shot when set, else the date scanned. */
+const dateLine = (r: RollSummary) => (r.shot_on ? `Shot ${r.shot_on}` : `Scanned ${day(r)}`);
 const framed = (r: RollSummary) => r.frame_count - r.pending - r.needs_review;
 
 function progressLine(r: RollSummary): string {
@@ -54,6 +56,7 @@ export default function Library() {
   const [query, setQuery] = useState("");
   const [view, setViewState] = useState<View>(readView);
   const [sort, setSort] = useState<Sort>("newest");
+  const [editing, setEditing] = useState<RollSummary | null>(null);
 
   const reload = useCallback(() => {
     api.listRolls().then(setAll);
@@ -87,7 +90,9 @@ export default function Library() {
   const loose = all?.find((r) => r.kind === "loose" && r.frame_count > 0) ?? null;
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const hit = rolls.filter((r) => !q || [r.name, r.film_stock, day(r)].some((s) => s.toLowerCase().includes(q)));
+    const hit = rolls.filter(
+      (r) => !q || [r.name, r.film_stock, day(r), r.dev_notes, r.iso ? `ISO ${r.iso}` : "", r.shot_on ?? ""].some((s) => s.toLowerCase().includes(q)),
+    );
     return [...hit].sort((x, y) =>
       sort === "name" ? x.name.localeCompare(y.name) : sort === "oldest" ? x.created_at.localeCompare(y.created_at) : y.created_at.localeCompare(x.created_at),
     );
@@ -138,16 +143,20 @@ export default function Library() {
         {rolls.length > 0 && view === "wall" && (
           <div className="lib-wall">
             {shown.map((r) => (
-              <button key={r.id} className="lib-card" onClick={() => open(r)}>
+              // The card opens the roll on a click anywhere but Details; the title is its keyboard button.
+              <div key={r.id} className="lib-card" onClick={() => open(r)}>
                 <Cover r={r} />
-                <p className="lib-name">{r.name}</p>
+                <div className="lib-head">
+                  <button type="button" className="lib-name" onClick={(e) => { e.stopPropagation(); open(r); }}>{r.name}</button>
+                  <button type="button" className="tool quiet lib-details" aria-label={`Details: ${r.name}`} onClick={(e) => { e.stopPropagation(); setEditing(r); }}>Details</button>
+                </div>
                 <div className="lib-meta">
-                  <div>{`${r.film_stock} · ${r.frame_count} frames`}</div>
+                  <div>{labelLine(r, `${r.frame_count} frames`)}</div>
                   <div>{progressLine(r)}</div>
-                  <div>{`Scanned ${day(r)} · ${formatBytes(r.disk_bytes)}`}</div>
+                  <div>{`${dateLine(r)} · ${formatBytes(r.disk_bytes)}`}</div>
                 </div>
                 <ProgressBar fraction={r.frame_count ? (r.adjusted + r.exported) / (2 * r.frame_count) : 0} />
-              </button>
+              </div>
             ))}
           </div>
         )}
@@ -155,7 +164,7 @@ export default function Library() {
           <table className="lib-table">
             <thead>
               <tr>
-                <th>Name</th><th>Stock</th><th>Frames</th><th>Review</th><th>Adjusted</th><th>Exported</th><th>Scanned</th><th>Size</th>
+                <th>Name</th><th>Stock</th><th>ISO</th><th>Shot</th><th>Frames</th><th>Review</th><th>Adjusted</th><th>Exported</th><th>Scanned</th><th>Size</th><th><span className="vh">Details</span></th>
               </tr>
             </thead>
             <tbody>
@@ -163,18 +172,31 @@ export default function Library() {
                 <tr key={r.id} onClick={() => open(r)}>
                   <td><button className="lib-link" onClick={(e) => { e.stopPropagation(); open(r); }}>{r.name}</button></td>
                   <td>{r.film_stock}</td>
+                  <td>{r.iso ?? ""}</td>
+                  <td>{r.shot_on ?? ""}</td>
                   <td>{r.frame_count}</td>
                   <td>{r.needs_review}</td>
                   <td>{r.adjusted}</td>
                   <td>{r.exported}</td>
                   <td>{day(r)}</td>
                   <td>{formatBytes(r.disk_bytes)}</td>
+                  <td className="lib-act">
+                    <button type="button" className="tool quiet lib-details" aria-label={`Details: ${r.name}`} onClick={(e) => { e.stopPropagation(); setEditing(r); }}>Details</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+      {editing && (
+        <RollDetails
+          rollId={editing.id}
+          initial={editing}
+          onCancel={() => setEditing(null)}
+          onSaved={() => { setEditing(null); reload(); }}
+        />
+      )}
     </div>
   );
 }

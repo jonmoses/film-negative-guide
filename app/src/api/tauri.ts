@@ -19,7 +19,7 @@ async function withProgress<T>(event: string, onProgress: (p: Progress) => void,
 export const tauriApi: Api = {
   listRolls: () => invoke("list_rolls"),
   getRoll: (rollId) => invoke("get_roll", { rollId }),
-  renameRoll: (rollId, name, filmStock) => invoke("rename_roll", { rollId, name, filmStock }),
+  setRollInfo: (rollId, info) => invoke("set_roll_info", { rollId, info }),
   async pickImportPaths() {
     const picked = await open({ multiple: true, filters: [{ name: "Scans", extensions: [...RAW_EXTENSIONS, ...RASTER_EXTENSIONS] }] });
     return picked ?? [];

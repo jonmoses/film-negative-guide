@@ -66,7 +66,7 @@ describe("Filmstrip", () => {
     meta: null, exported_at: null,
   });
   const frames = [frame("f1"), frame("f2"), frame("f3")];
-  useStore.setState({ ...initialState, roll: { id: "roll-1", kind: "roll", name: "R", film_stock: "", created_at: "", adjust: frames[0].adjust, frames } });
+  useStore.setState({ ...initialState, roll: { id: "roll-1", kind: "roll", name: "R", film_stock: "", iso: null, shot_on: null, dev_notes: "", created_at: "", adjust: frames[0].adjust, frames } });
 
   function Harness({ onSelect }: { onSelect: (id: Id, ids: Id[]) => void }) {
     const [sel, setSel] = useState<Id>("f1");

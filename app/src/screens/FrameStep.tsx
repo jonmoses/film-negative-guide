@@ -6,6 +6,8 @@ import {
   Filmstrip, KeyValue, Menu, Panel, ProgressBar, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton,
   Toolbar, TopBar, sectionKey, type MenuItem,
 } from "../ui";
+import { labelLine } from "../ui/RollDetails";
+import { useRollDetails } from "./useRollDetails";
 import { formatEta } from "../lib/format";
 import { nudge } from "../lib/geometry";
 import { shortcutKey } from "../lib/shortcuts";
@@ -46,6 +48,7 @@ interface PendingSave { rollId: Id; frameId: Id; geometry: Geometry; timer: Retu
 
 export default function FrameStep() {
   const roll = useStore((s) => s.roll);
+  const details = useRollDetails();
   const selectedFrameId = useStore((s) => s.selectedFrameId);
   const selectedIds = useStore((s) => s.selectedIds);
   const selectFrame = useStore((s) => s.selectFrame);
@@ -356,13 +359,14 @@ export default function FrameStep() {
     { label: "Re-detect", hint: "D", onSelect: () => void redetect(), disabled: !ready },
     { label: "Re-detect all", onSelect: () => void redetectAll() },
     { label: "Apply to all frames", onSelect: () => void applyToAll(), disabled: !ready },
+    ...details.items,
   ];
 
   return (
     <div className="fs">
       <TopBar
         title={roll.name}
-        sub={`${roll.film_stock ? `${roll.film_stock} · ` : ""}Frame ${index + 1} of ${frames.length}`}
+        sub={labelLine(roll, `Frame ${index + 1} of ${frames.length}`)}
         step="frame"
         onStep={leaving}
         right={
@@ -560,6 +564,7 @@ export default function FrameStep() {
         ]}
         right={["Tab next corner", "arrows 1 px · ⇧ 10 px", "Esc clear corner", "↵ confirm"]}
       />
+      {details.dialog}
     </div>
   );
 }

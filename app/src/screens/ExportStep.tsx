@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { Adjust, ExportEstimate, ExportOutcome, ExportPreset, Frame, Id, Progress } from "../api";
 import { useStore } from "../store";
-import { Menu, Panel, ProgressBar, Section, Segmented, Thumb, ToolButton, Toolbar, TopBar, sectionKey, type MenuItem } from "../ui";
+import { Menu, Panel, ProgressBar, Section, Segmented, Thumb, ToolButton, Toolbar, TopBar, labelLine, sectionKey, type MenuItem } from "../ui";
+import { useRollDetails } from "./useRollDetails";
 import { formatBytes, formatEta } from "../lib/format";
 import { rollFolderName } from "../lib/rollFolder";
 import "./export.css";
@@ -39,6 +40,7 @@ export default function ExportStep() {
   const setSettings = useStore((s) => s.setSettings);
   const goTo = useStore((s) => s.goTo);
   const presets = settings?.export_presets ?? [];
+  const details = useRollDetails();
 
   const [selected, setSelected] = useState<Set<Id>>(() => new Set(roll?.frames.filter((f) => !isPending(f)).map((f) => f.id) ?? []));
   const [presetName, setPresetName] = useState<string | null>(presets[0]?.name ?? null);
@@ -149,13 +151,14 @@ export default function ExportStep() {
     { kind: "separator" },
     { label: "Save as preset…", onSelect: () => setSaving(true), disabled: !fields },
     { label: "Delete preset", onSelect: () => preset && void deletePreset(preset.name), disabled: !preset || preset.builtin },
+    ...details.items,
   ];
 
   return (
     <div className="xs">
       <TopBar
         title={roll.name}
-        sub={roll.film_stock || undefined}
+        sub={labelLine(roll) || undefined}
         step="export"
         onStep={goTo}
         right={<button type="button" className="tool quiet" onClick={() => goTo("library")}>Library</button>}
@@ -321,6 +324,7 @@ export default function ExportStep() {
           </div>
         </Panel>
       </div>
+      {details.dialog}
     </div>
   );
 }

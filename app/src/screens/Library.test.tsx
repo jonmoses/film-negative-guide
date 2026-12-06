@@ -28,11 +28,13 @@ describe("Library", () => {
     await renderLibrary();
     expect(screen.getByText("Kodak Gold 200 · 11 frames")).toBeInTheDocument();
     expect(screen.getByText("9 framed · 0 adjusted · 0 exported · 2 need review")).toBeInTheDocument();
-    expect(screen.getByText("Ilford HP5 Plus · 14 frames")).toBeInTheDocument();
+    expect(screen.getByText("Ilford HP5 Plus · ISO 800 · 14 frames")).toBeInTheDocument();
     expect(screen.getByText("11 framed · 0 adjusted · 0 exported · 3 not processed")).toBeInTheDocument();
-    expect(screen.getByText("Kodak Portra 400 · 36 frames")).toBeInTheDocument();
+    expect(screen.getByText("Kodak Portra 400 · ISO 400 · 36 frames")).toBeInTheDocument();
     expect(screen.getByText("36 framed · 5 adjusted · 12 exported")).toBeInTheDocument();
-    expect(screen.getAllByText(/^Scanned \d{4}-\d{2}-\d{2} · /)).toHaveLength(3);
+    expect(screen.getAllByText(/^Scanned \d{4}-\d{2}-\d{2} · /)).toHaveLength(1);
+    expect(screen.getByText(/^Shot 2026-11-02 · /)).toBeInTheDocument();
+    expect(screen.getByText(/^Shot 2026-11-28 · /)).toBeInTheDocument();
     expect(screen.getByText(/^3 rolls · 61 frames · /)).toBeInTheDocument();
   });
 
@@ -42,6 +44,79 @@ describe("Library", () => {
     expect(screen.getByText("Gold 200 Test")).toBeInTheDocument();
     expect(screen.queryByText("Lisbon")).not.toBeInTheDocument();
     expect(screen.queryByText("Harbor Walk")).not.toBeInTheDocument();
+  });
+
+  it("search also matches development notes, ISO and date shot", async () => {
+    await renderLibrary();
+    const search = screen.getByPlaceholderText("Search rolls, stocks, dates");
+    const visible = () => Array.from(document.querySelectorAll(".lib-card .lib-name")).map((n) => n.textContent);
+    fireEvent.change(search, { target: { value: "carmencita" } });
+    expect(visible()).toEqual(["Lisbon"]);
+    fireEvent.change(search, { target: { value: "ISO 800" } });
+    expect(visible()).toEqual(["Harbor Walk"]);
+    fireEvent.change(search, { target: { value: "2026-11-28" } });
+    expect(visible()).toEqual(["Harbor Walk"]);
+  });
+
+  it("card shows stock, ISO and the date shot; a roll without labels keeps its plain lines", async () => {
+    await renderLibrary();
+    const card = screen.getByText("Lisbon").closest(".lib-card") as HTMLElement;
+    expect(within(card).getByText("Kodak Portra 400 · ISO 400 · 36 frames")).toBeInTheDocument();
+    expect(within(card).getByText(/^Shot 2026-11-02 · /)).toBeInTheDocument();
+    expect(within(card).queryByText(/^Scanned /)).toBeNull();
+    const gold = screen.getByText("Gold 200 Test").closest(".lib-card") as HTMLElement;
+    expect(within(gold).getByText("Kodak Gold 200 · 11 frames")).toBeInTheDocument();
+  });
+
+  it("has no buttons inside buttons", async () => {
+    await renderLibrary();
+    expect(document.querySelectorAll("button button")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("radio", { name: "List" }));
+    expect(document.querySelectorAll("button button")).toHaveLength(0);
+  });
+
+  it("Details opens the dialog with the stored labels, without opening the roll", async () => {
+    await renderLibrary();
+    fireEvent.click(screen.getByRole("button", { name: "Details: Lisbon" }));
+    const dialog = await screen.findByRole("dialog", { name: "Roll details" });
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("Lisbon");
+    expect(within(dialog).getByLabelText("Film stock")).toHaveValue("Kodak Portra 400");
+    expect(within(dialog).getByLabelText("ISO")).toHaveValue("400");
+    expect(within(dialog).getByLabelText("Date shot")).toHaveValue("2026-11-02");
+    expect(within(dialog).getByLabelText("Development notes")).toHaveValue("Lab: Carmencita, standard C-41, scanned at home");
+    expect(useStore.getState().screen).toBe("library");
+    expect(useStore.getState().roll).toBeNull();
+  });
+
+  it("Save in the Library's dialog calls setRollInfo and the card shows the new title", async () => {
+    const spy = vi.spyOn(mockApi, "setRollInfo");
+    await renderLibrary();
+    fireEvent.click(screen.getByRole("button", { name: "Details: Lisbon" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Lisbon, November" } });
+    fireEvent.change(within(dialog).getByLabelText("ISO"), { target: { value: "800" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Lisbon, November")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(spy).toHaveBeenCalledWith("roll-2", {
+      name: "Lisbon, November", film_stock: "Kodak Portra 400", iso: 800, shot_on: "2026-11-02",
+      dev_notes: "Lab: Carmencita, standard C-41, scanned at home",
+    });
+    expect(screen.getByText("Kodak Portra 400 · ISO 800 · 36 frames")).toBeInTheDocument();
+    expect(useStore.getState().screen).toBe("library");
+  });
+
+  it("Details in the list view opens the dialog and not the roll", async () => {
+    await renderLibrary();
+    fireEvent.click(screen.getByRole("radio", { name: "List" }));
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers).toEqual(expect.arrayContaining(["ISO", "Shot"]));
+    const row = screen.getByRole("button", { name: "Lisbon" }).closest("tr") as HTMLElement;
+    expect(within(row).getByText("400")).toBeInTheDocument();
+    expect(within(row).getByText("2026-11-02")).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Details: Lisbon" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(useStore.getState().roll).toBeNull();
   });
 
   it("sort Name orders alphabetically", async () => {

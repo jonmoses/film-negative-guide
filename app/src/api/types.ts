@@ -6,9 +6,14 @@ export interface Geometry { corners: [Point, Point, Point, Point]; inset: number
 export interface Adjust { vividness: number; exposure: number; brightness: number; temperature: number; tint: number; black_trim: Triple; white_trim: Triple }
 export interface ScanMeta { camera: string; lens: string; iso: number | null; shutter_s: number | null; aperture: number | null; focal_mm: number | null; taken_at: string | null; file_bytes: number }
 export interface Frame { id: Id; file_name: string; width: number; height: number; geometry: Geometry; adjust: Adjust; meta: ScanMeta | null; exported_at: string | null }
-export interface Roll { id: Id; kind: "roll" | "loose"; name: string; film_stock: string; created_at: string; adjust: Adjust; frames: Frame[] }
-export interface RollSummary { id: Id; kind: "roll" | "loose"; name: string; film_stock: string; frame_count: number; created_at: string; needs_review: number; pending: number; adjusted: number; exported: number; disk_bytes: number; cover_frame_ids: Id[]; scanned_at: string }
-export type ImportTarget = { kind: "roll"; name: string; film_stock: string } | { kind: "loose" };
+export interface Roll { id: Id; kind: "roll" | "loose"; name: string; film_stock: string; iso: number | null; shot_on: string | null; dev_notes: string; created_at: string; adjust: Adjust; frames: Frame[] }
+export interface RollSummary { id: Id; kind: "roll" | "loose"; name: string; film_stock: string; frame_count: number; created_at: string; needs_review: number; pending: number; adjusted: number; exported: number; disk_bytes: number; cover_frame_ids: Id[]; scanned_at: string;
+  iso: number | null; shot_on: string | null; dev_notes: string }
+/** A roll's labels, as the Roll details dialog edits them. shot_on is YYYY-MM-DD. */
+export interface RollInfo { name: string; film_stock: string; iso: number | null; shot_on: string | null; dev_notes: string }
+export type ImportTarget =
+  | { kind: "roll"; name: string; film_stock: string; iso: number | null; shot_on: string | null; dev_notes: string }
+  | { kind: "loose" };
 export interface ImportOutcome { roll: Roll; new_frame_ids: Id[]; skipped: string[]; canceled: boolean }
 export type ClipRule = "offset" | "width_fraction" | "pixel_share";
 export interface Tuning { clip_rule: ClipRule; edge_percentile: number }
@@ -28,7 +33,7 @@ export interface ExportEstimate { files: number; bytes: number; free_bytes: numb
 export interface Api {
   listRolls(): Promise<RollSummary[]>;
   getRoll(rollId: Id): Promise<Roll>;
-  renameRoll(rollId: Id, name: string, filmStock: string): Promise<Roll>;
+  setRollInfo(rollId: Id, info: RollInfo): Promise<Roll>;
   pickImportPaths(): Promise<string[]>;
   pickFolder(): Promise<string | null>;
   revealPath(path: string): Promise<void>;

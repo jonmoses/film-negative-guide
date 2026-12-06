@@ -109,4 +109,20 @@ describe("mockApi", () => {
       mockApi.saveExportPreset({ name: "Social Media", builtin: false, format: "jpeg", bit_depth: 8, quality: 80, long_edge: null, naming: "{name}" }),
     ).rejects.toThrow("A built-in preset has that name");
   });
+
+  it("setRollInfo stores the labels and refuses bad ones with the library's messages", async () => {
+    vi.useRealTimers();
+    const info = { name: " Harbor ", film_stock: "Ilford HP5 Plus", iso: 1600, shot_on: "2026-11-27", dev_notes: "Pushed two stops" };
+    const roll = await mockApi.setRollInfo("roll-3", info);
+    expect([roll.name, roll.iso, roll.shot_on, roll.dev_notes]).toEqual(["Harbor", 1600, "2026-11-27", "Pushed two stops"]);
+    const s = (await mockApi.listRolls()).find((r) => r.id === "roll-3")!;
+    expect([s.name, s.iso, s.shot_on, s.dev_notes]).toEqual(["Harbor", 1600, "2026-11-27", "Pushed two stops"]);
+    await expect(mockApi.setRollInfo("roll-3", { ...info, name: "  " })).rejects.toThrow("Roll title is required");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, iso: 0 })).rejects.toThrow("ISO must be between 1 and 102400");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, shot_on: "tomorrow" })).rejects.toThrow("Date shot must be a date (YYYY-MM-DD)");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, shot_on: "2026-02-30" })).rejects.toThrow("Date shot must be a date (YYYY-MM-DD)");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, dev_notes: "n".repeat(4001) })).rejects.toThrow("Development notes can be at most 4000 characters");
+    await expect(mockApi.setRollInfo("loose", info)).rejects.toThrow();
+    expect((await mockApi.getRoll("roll-3")).name).toBe("Harbor");
+  });
 });

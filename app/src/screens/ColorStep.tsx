@@ -6,6 +6,8 @@ import {
   Filmstrip, Histogram, KeyValue, Menu, Panel, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton, Toolbar, TopBar,
   sectionKey, type HistogramMode, type MenuItem,
 } from "../ui";
+import { labelLine } from "../ui/RollDetails";
+import { useRollDetails } from "./useRollDetails";
 import { formatBytes, formatShutter } from "../lib/format";
 import { latestOnly } from "../lib/latest";
 import { shortcutKey } from "../lib/shortcuts";
@@ -114,6 +116,7 @@ interface PendingSave { scope: Scope; rollId: Id; frameId: Id; adjust: Adjust; t
 
 export default function ColorStep() {
   const roll = useStore((s) => s.roll);
+  const details = useRollDetails();
   const selectedFrameId = useStore((s) => s.selectedFrameId);
   const selectedIds = useStore((s) => s.selectedIds);
   const selectFrame = useStore((s) => s.selectFrame);
@@ -481,13 +484,14 @@ export default function ColorStep() {
     { kind: "separator" },
     { label: "Auto points", onSelect: autoPoints, disabled: !frame },
     { label: scope === "roll" ? "Reset roll" : "Reset frame", onSelect: reset, disabled: !frame },
+    ...details.items,
   ];
 
   return (
     <div className="cs" data-scope={scope}>
       <TopBar
         title={roll.name}
-        sub={`${roll.film_stock ? `${roll.film_stock} · ` : ""}Frame ${index + 1} of ${frames.length}`}
+        sub={labelLine(roll, `Frame ${index + 1} of ${frames.length}`)}
         step="color"
         onStep={leaving}
         right={
@@ -663,6 +667,7 @@ export default function ColorStep() {
         ]}
         right={["← → frame", "\\ before/after", "Z zoom", "⇧ drag = fine", "double-click = reset"]}
       />
+      {details.dialog}
     </div>
   );
 }

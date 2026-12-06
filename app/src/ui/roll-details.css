@@ -1,0 +1,27 @@
+/* Roll labels: the shared fields (Import and Roll details) and the Roll details dialog. */
+.rf { display: grid; grid-template-columns: 18em 18em; gap: 12px 18px; align-items: start; }
+.rf label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--dim); }
+.rf .rf-notes { grid-column: 1 / -1; }
+.rf input, .rf select, .rf textarea {
+  font: 400 13px/1.4 var(--font-sans); font-variant-numeric: tabular-nums; border: 0; border-radius: 6px; padding: 6px 10px;
+  background: var(--well); color: var(--ink); width: 100%; box-sizing: border-box; margin: 0; color-scheme: dark;
+}
+.rf input, .rf select { height: 31px; }
+.rf input::placeholder, .rf textarea::placeholder { color: #5a534d; }
+.rf input:focus-visible, .rf select:focus-visible, .rf textarea:focus-visible { outline: 1px solid var(--red); outline-offset: 0; }
+.rf select {
+  appearance: none; cursor: pointer; padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238b8178' stroke-width='1.4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center;
+}
+.rf input::-webkit-calendar-picker-indicator { filter: invert(.55); cursor: pointer; }
+.rf textarea { resize: vertical; min-height: calc(4 * 1.4em + 12px); }
+
+.rd-back { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); }
+.rd {
+  display: flex; flex-direction: column; gap: 16px; padding: 18px 22px 16px; background: var(--pan); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 18px 44px rgba(0, 0, 0, .7); max-width: calc(100vw - 48px);
+}
+.rd h2 { margin: 0; font: 600 15px/1 var(--font-sans); letter-spacing: .01em; }
+.rd-error { margin: 0; font-size: 13px; color: var(--red); }
+.rd-actions { display: flex; justify-content: flex-end; gap: 10px; }
