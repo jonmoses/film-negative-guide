@@ -3,7 +3,7 @@
 ## Active
 | Spec or plan | Stage | Branch | Since |
 |---|---|---|---|
-| docs/plans/2026-12-05-fng-first-build.md | executing | fng-first-build | 2026-12-05 |
+| docs/plans/2026-12-05-fng-first-build.md | review | fng-first-build | 2026-12-05 |
 
 ## Waiting to deploy
 Nothing.
