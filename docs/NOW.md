@@ -3,6 +3,7 @@
 ## Active
 | Spec or plan | Stage | Branch | Since |
 |---|---|---|---|
+| docs/plans/2026-12-05-fng-lights-on.md | designing | 2026-12-05-fng-lights-on | 2026-12-05 |
 
 ## Waiting to deploy
 Nothing.
