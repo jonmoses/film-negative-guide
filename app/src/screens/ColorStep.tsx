@@ -12,11 +12,13 @@ import { shortcutKey } from "../lib/shortcuts";
 import Viewer, { type ViewMode, type Zoom } from "./color/Viewer";
 import { CHANNELS, PointsTable, type Point } from "./color/PointsTable";
 import TuningPanel from "./color/TuningPanel";
+import { levelOf, withLevel } from "./color/levels";
 import "./color/color.css";
 
 type Scope = "roll" | "frame";
 type ZoomKey = "fit" | "0.5" | "1" | "2";
 type SliderKey = "exposure" | "vividness" | "brightness" | "temperature" | "tint";
+type Level = "whites" | "blacks";
 
 const SAVE_MS = 300;
 const TRIM = 0.2;
@@ -28,9 +30,9 @@ const ZOOMS: { value: ZoomKey; label: string }[] = [
   { value: "1", label: "100%" },
 ];
 const ZOOM_LABELS: Record<ZoomKey, string> = { fit: "Fit", "0.5": "50%", "1": "100%", "2": "200%" };
-const SCOPES: { value: Scope; label: string }[] = [
-  { value: "roll", label: "Roll" },
-  { value: "frame", label: "Frame" },
+const SCOPE_TABS: { value: Scope; label: string }[] = [
+  { value: "frame", label: "This frame" },
+  { value: "roll", label: "Whole roll" },
 ];
 const HIST_MODES: { value: HistogramMode; label: string }[] = [
   { value: "rgb", label: "RGB" },
@@ -38,8 +40,9 @@ const HIST_MODES: { value: HistogramMode; label: string }[] = [
   { value: "g", label: "G" },
   { value: "b", label: "B" },
 ];
-const SLIDERS: { key: SliderKey; label: string; min: number; max: number; step: number; decimals: number }[] = [
-  { key: "exposure", label: "Exposure", min: -3, max: 3, step: 0.05, decimals: 2 },
+interface SliderDef { key: SliderKey; label: string; min: number; max: number; step: number; decimals: number }
+const EXPOSURE: SliderDef = { key: "exposure", label: "Exposure", min: -3, max: 3, step: 0.05, decimals: 2 };
+const SLIDERS: SliderDef[] = [
   { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1, decimals: 0 },
   { key: "temperature", label: "Temperature", min: -100, max: 100, step: 1, decimals: 0 },
   { key: "tint", label: "Tint", min: -100, max: 100, step: 1, decimals: 0 },
@@ -94,6 +97,12 @@ function isEditable(target: EventTarget | null): boolean {
 
 const addTriple = (a: Triple, b: Triple): Triple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
+/** Whites and Blacks: each is a view of the three white or black trims moved together. */
+const LEVELS: { key: Level; label: string; field: "white_trim" | "black_trim" }[] = [
+  { key: "whites", label: "Whites", field: "white_trim" },
+  { key: "blacks", label: "Blacks", field: "black_trim" },
+];
+
 /** `roll` with the adjust of `scope` replaced. */
 function withAdjust(roll: Roll, scope: Scope, frameId: Id | null, adjust: Adjust): Roll {
   if (scope === "roll") return { ...roll, adjust };
@@ -121,7 +130,8 @@ export default function ColorStep() {
   const cursor = useStore((s) => s.cursor);
   const pushHistory = useStore((s) => s.pushHistory);
 
-  const [mode, setMode] = useState<Scope>("roll");
+  // Each visit to the Color screen starts on This frame.
+  const [mode, setMode] = useState<Scope>("frame");
   const [zoom, setZoom] = useState<ZoomKey>("fit");
   const [view, setView] = useState<ViewMode>("positive");
   const [holdNegative, setHoldNegative] = useState(false);
@@ -259,6 +269,17 @@ export default function ColorStep() {
     commit(scope, frameId, `${CHANNELS[channel]} ${point} pt`, signed(next[field][channel], 3), next);
   };
 
+  const levelChange = (field: "white_trim" | "black_trim", v: number) => {
+    const a = pointBase();
+    if (a) preview(scope, { ...a, [field]: withLevel(a[field], v) });
+  };
+  const levelCommit = (field: "white_trim" | "black_trim", label: string, v: number) => {
+    const a = pointBase();
+    if (!a || !frameId) return;
+    const next = { ...a, [field]: withLevel(a[field], v) };
+    commit(scope, frameId, label, signed(levelOf(next[field]), 0), next);
+  };
+
   const autoPoints = () => {
     const a = storedAdjust(scope);
     if (!a || !frameId) return;
@@ -271,14 +292,14 @@ export default function ColorStep() {
   };
 
   const copy = () => {
-    const a = storedAdjust("frame");
+    const a = storedAdjust(scope);
     if (a) setClipboard({ ...a, black_trim: [...a.black_trim] as Triple, white_trim: [...a.white_trim] as Triple });
   };
 
   const paste = () => {
     const c = useStore.getState().clipboard;
     if (!c || !frameId) return;
-    commit("frame", frameId, "Paste", "", { ...c });
+    commit(scope, frameId, "Paste", "", { ...c });
   };
 
   const others = frameId ? selectedIds.filter((id) => id !== frameId && frames.some((f) => f.id === id)) : [];
@@ -430,6 +451,23 @@ export default function ColorStep() {
   const tuning = settings?.tuning;
   const zoomLabel = ZOOM_LABELS[zoom];
 
+  const renderSlider = (s: SliderDef) => (
+    <Slider
+      key={`${scope}-${frameId}-${s.key}`}
+      label={s.label}
+      value={values[s.key]}
+      min={s.min}
+      max={s.max}
+      step={s.step}
+      decimals={s.decimals}
+      neutral={0}
+      signed={s.key === "exposure"}
+      note={`${signed(rollAdjust[s.key], s.decimals)} roll  ${signed(frameAdjust[s.key], s.decimals)} frame`}
+      onChange={(v) => sliderChange(s.key, v)}
+      onCommit={(v) => sliderCommit(s.key, s.label, s.decimals, v)}
+    />
+  );
+
   const more: MenuItem[] = [
     { kind: "toggle", label: "Clipping overlay", hint: "J", checked: clipping, onSelect: () => setClipping((v) => !v) },
     { kind: "toggle", label: "Grid", hint: "G", checked: grid, onSelect: () => setGrid((v) => !v) },
@@ -446,7 +484,7 @@ export default function ColorStep() {
   ];
 
   return (
-    <div className="cs">
+    <div className="cs" data-scope={scope}>
       <TopBar
         title={roll.name}
         sub={`${roll.film_stock ? `${roll.film_stock} · ` : ""}Frame ${index + 1} of ${frames.length}`}
@@ -495,36 +533,65 @@ export default function ColorStep() {
           )}
         </div>
         <Panel side="right">
+          {roll.kind === "roll" && (
+            <>
+              <div className="cs-scope" role="tablist" aria-label="Adjust">
+                {SCOPE_TABS.map((t) => (
+                  <button
+                    key={t.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === t.value}
+                    tabIndex={scope === t.value ? 0 : -1}
+                    onClick={() => setMode(t.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const next = scope === "roll" ? "frame" : "roll";
+                      setMode(next);
+                      const tabs = e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=tab]");
+                      tabs?.[next === "frame" ? 0 : 1]?.focus();
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {scope === "roll" && (
+                <p className="cs-banner">{`Changes apply to all ${frames.length} ${frames.length === 1 ? "frame" : "frames"}`}</p>
+              )}
+            </>
+          )}
           <section className="cs-hist">
             <Histogram view={analysis} mode={histMode} />
             <div className="cs-hist-modes">
               <Segmented label="Histogram channels" options={HIST_MODES} value={histMode} onChange={setHistMode} />
             </div>
           </section>
-          <Section
-            title="Adjust"
-            aside={<Segmented label="Scope" options={roll.kind === "roll" ? SCOPES : SCOPES.slice(1)} value={scope} onChange={setMode} />}
-          >
-            {SLIDERS.map((s) => (
+          <Section title="Adjust">
+            {renderSlider(EXPOSURE)}
+            {LEVELS.map((l) => (
               <Slider
-                key={`${scope}-${frameId}-${s.key}`}
-                label={s.label}
-                value={values[s.key]}
-                min={s.min}
-                max={s.max}
-                step={s.step}
-                decimals={s.decimals}
+                key={`${scope}-${frameId}-${l.key}`}
+                label={l.label}
+                value={levelOf(values[l.field])}
+                min={-100}
+                max={100}
+                step={1}
                 neutral={0}
-                signed={s.key === "exposure"}
-                note={`${signed(rollAdjust[s.key], s.decimals)} roll  ${signed(frameAdjust[s.key], s.decimals)} frame`}
-                onChange={(v) => sliderChange(s.key, v)}
-                onCommit={(v) => sliderCommit(s.key, s.label, s.decimals, v)}
+                signed
+                note={`${signed(levelOf(rollAdjust[l.field]), 0)} roll  ${signed(levelOf(frameAdjust[l.field]), 0)} frame`}
+                onChange={(v) => levelChange(l.field, v)}
+                onCommit={(v) => levelCommit(l.field, l.label, v)}
               />
             ))}
+            <hr className="cs-sep" />
+            {SLIDERS.map(renderSlider)}
           </Section>
           <Section title="Black and white points" collapsible defaultOpen={false} storageKey={key("Black and white points")}>
             <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onChange={pointChange} onCommit={pointCommit} />
-            <p className="cs-note">Drag a point; double-click returns it to auto. Red is your trim on top of auto.</p>
+            <p className="cs-note">{`Drag a point; double-click returns it to auto. ${scope === "roll" ? "Amber" : "Red"} is your trim on top of auto.`}</p>
           </Section>
           <Section
             title="Scan details"

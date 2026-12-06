@@ -341,13 +341,21 @@ export const mockApi: Api = {
   async getFrameSize(rollId, frameId, geometry) {
     return frameSize(findFrame(rollId, frameId), geometry);
   },
-  async getAnalysis(rollId, frameId): Promise<AnalysisView> {
-    findFrame(rollId, frameId);
+  async getAnalysis(rollId, frameId, override): Promise<AnalysisView> {
+    const frame = findFrame(rollId, frameId);
+    const rollAdjust = override?.roll_adjust ?? findRoll(rollId).adjust;
+    const frameAdjust = override?.frame_adjust ?? frame.adjust;
+    // The shown points follow the trims (roll + frame, clamped), as the engine's do.
+    const trim = (field: "black_trim" | "white_trim", c: number) =>
+      Math.min(0.2, Math.max(-0.2, rollAdjust[field][c] + frameAdjust[field][c]));
     const lo = [0.2, 0.25, 0.3];
     const hi = [0.9, 0.75, 0.7];
     return {
       hist: [histogram(170, 40), histogram(130, 36), histogram(100, 32)],
-      lo, hi, black: [...lo], white: [...hi], auto_black: [...lo], auto_white: [...hi],
+      lo, hi,
+      black: lo.map((v, c) => v + trim("black_trim", c)),
+      white: hi.map((v, c) => v + trim("white_trim", c)),
+      auto_black: [...lo], auto_white: [...hi],
       clip_low: [0.4, 0.2, 0.1], clip_high: [0.3, 1.1, 2.6],
     };
   },
