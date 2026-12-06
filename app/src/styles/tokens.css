@@ -17,5 +17,6 @@
   --ch-b: #6aa2ff;
 
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* One typeface. --font-mono is kept as the name for number text; it is the same family. */
+  --font-mono: var(--font-sans);
 }

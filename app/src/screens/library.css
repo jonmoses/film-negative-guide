@@ -1,12 +1,12 @@
-/* Library. Values follow option C of docs/design/darkroom-timer.html; roll names are the one place for Fraunces. */
+/* Library. Values follow option C of docs/design/darkroom-timer.html; one typeface throughout. */
 .library { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--bg); }
 .lib-top { position: relative; z-index: 7; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 18px; border-bottom: 1px solid var(--line); flex: none; }
 .lib-title { font: 600 15px/1 var(--font-sans); letter-spacing: .01em; }
-.lib-sub { font-size: 12.5px; color: var(--dim); margin-left: 4px; }
+.lib-sub { font-size: 13px; color: var(--dim); margin-left: 4px; }
 .lib-sp { flex: 1; }
-.lib-search { font: 400 12.5px var(--font-sans); border: 0; border-radius: 6px; padding: 5px 10px; background: var(--well); color: inherit; width: 16em; }
+.lib-search { font: 400 13px var(--font-sans); border: 0; border-radius: 6px; padding: 5px 10px; background: var(--well); color: inherit; width: 16em; }
 .lib-search::placeholder { color: var(--dim); }
-.lib-note { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 12.5px; flex: none; }
+.lib-note { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 13px; flex: none; }
 .lib-note p { margin: 0; flex: 1; }
 .lib-body { position: relative; z-index: 2; flex: 1; overflow: auto; }
 .lib-body > .empty { padding: 18px; margin: 0; }
@@ -19,11 +19,11 @@
 .lib-mat .thm { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
 .lib-mat > div { display: grid; grid-template-rows: 1fr 1fr; gap: 4px; }
 .lib-mat > .thm:only-child { grid-column: 1 / -1; }
-.lib-name { margin: 10px 0 3px; font: 600 19px/1.15 Fraunces, Georgia, serif; }
-.lib-meta { font: 400 11.5px/1.55 var(--font-mono); color: var(--dim); }
+.lib-name { margin: 10px 0 3px; font: 600 19px/1.15 var(--font-sans); }
+.lib-meta { font: 400 11px/1.55 var(--font-mono); color: var(--dim); }
 .lib-card .pb { margin-top: 7px; }
-.lib-table { width: calc(100% - 44px); margin: 16px 22px; border-collapse: collapse; font: 400 12px var(--font-mono); }
-.lib-table th { text-align: left; color: var(--dim); font: 400 12px var(--font-sans); padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.lib-table { width: calc(100% - 44px); margin: 16px 22px; border-collapse: collapse; font: 400 13px var(--font-mono); }
+.lib-table th { text-align: left; color: var(--dim); font: 400 13px var(--font-sans); padding: 5px 8px; border-bottom: 1px solid var(--line); }
 .lib-table td { padding: 6px 8px; border-bottom: 1px solid #1a1a1a; }
 .lib-table tbody tr { cursor: pointer; }
 .lib-table tbody tr:hover { background: #161616; }

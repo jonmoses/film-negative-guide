@@ -31,7 +31,7 @@ describe("styles", () => {
     expect(files.filter((f) => /uppercase/i.test(f.text)).map((f) => f.name)).toEqual([]);
   });
 
-  it("use Fraunces only in library.css", () => {
-    expect(files.filter((f) => /Fraunces/i.test(f.text)).map((f) => f.name)).toEqual(["screens/library.css"]);
+  it("use one typeface: no Fraunces, no monospace", () => {
+    expect(files.filter((f) => /Fraunces|Plex Mono|monospace|serif;/i.test(f.text.replace(/sans-serif/g, ""))).map((f) => f.name)).toEqual([]);
   });
 });
