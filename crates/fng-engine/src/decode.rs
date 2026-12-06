@@ -1,12 +1,14 @@
 //! Decoding RAW and raster scans, and proxies.
 
 use std::ffi::CString;
+use std::os::raw::{c_char, c_int};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use image::imageops::{self, FilterType};
 use image::{ImageBuffer, Rgb};
 
-use crate::{EngineError, Image16};
+use crate::{EngineError, Image16, ScanMeta};
 
 pub const RAW_EXTENSIONS: &[&str] = &[
     "raf", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "pef", "raw", "rwl",
@@ -23,16 +25,108 @@ pub fn is_supported(path: &Path) -> bool {
     RAW_EXTENSIONS.contains(&ext.as_str()) || RASTER_EXTENSIONS.contains(&ext.as_str())
 }
 
+/// Which LibRaw output size to decode; raster files ignore it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RawSize {
+    Full,
+    Half,
+}
+
+/// A scan's Full-decode dimensions and its camera details.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScanInfo {
+    pub width: u32,
+    pub height: u32,
+    pub meta: ScanMeta,
+}
+
+/// Only one LibRaw call runs at a time in the process.
+pub static RAW_GATE: Mutex<()> = Mutex::new(());
+
+fn raw_gate() -> MutexGuard<'static, ()> {
+    RAW_GATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn decode_file(path: &Path) -> Result<Image16, EngineError> {
+    decode_file_sized(path, RawSize::Full)
+}
+
+pub fn decode_file_sized(path: &Path, size: RawSize) -> Result<Image16, EngineError> {
     let ext = extension(path);
     if RASTER_EXTENSIONS.contains(&ext.as_str()) {
         let img = image::open(path).map_err(|e| EngineError::Decode(e.to_string()))?.into_rgb16();
         Ok(from_buffer(img))
     } else if RAW_EXTENSIONS.contains(&ext.as_str()) {
-        decode_raw(path)
+        decode_raw(path, size)
     } else {
         Err(EngineError::Unsupported(ext))
     }
+}
+
+pub fn scan_info(path: &Path) -> Result<ScanInfo, EngineError> {
+    let ext = extension(path);
+    if RASTER_EXTENSIONS.contains(&ext.as_str()) {
+        let (width, height) =
+            image::image_dimensions(path).map_err(|e| EngineError::Decode(e.to_string()))?;
+        let file_bytes = std::fs::metadata(path)?.len();
+        Ok(ScanInfo { width, height, meta: ScanMeta { file_bytes, ..ScanMeta::default() } })
+    } else if RAW_EXTENSIONS.contains(&ext.as_str()) {
+        let info = raw_info(path)?;
+        let file_bytes = std::fs::metadata(path)?.len();
+        let make = c_text(&info.make);
+        let model = c_text(&info.model);
+        let camera = if make.is_empty() || model.starts_with(&make) {
+            model
+        } else if model.is_empty() {
+            make
+        } else {
+            format!("{make} {model}")
+        };
+        let some = |v: f32| if v != 0.0 && v.is_finite() { Some(v) } else { None };
+        Ok(ScanInfo {
+            width: info.width,
+            height: info.height,
+            meta: ScanMeta {
+                camera,
+                lens: c_text(&info.lens),
+                iso: some(info.iso),
+                shutter_s: some(info.shutter),
+                aperture: some(info.aperture),
+                focal_mm: some(info.focal),
+                taken_at: if info.timestamp == 0 { None } else { Some(rfc3339_utc(info.timestamp)) },
+                file_bytes,
+            },
+        })
+    } else {
+        Err(EngineError::Unsupported(ext))
+    }
+}
+
+fn c_text(bytes: &[c_char]) -> String {
+    let bytes: Vec<u8> = bytes.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
+    String::from_utf8_lossy(&bytes).trim().to_string()
+}
+
+/// Seconds since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ`.
+fn rfc3339_utc(secs: i64) -> String {
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 #[repr(C)]
@@ -43,17 +137,54 @@ struct FngRawImage {
     error: i32,
 }
 
+#[repr(C)]
+struct FngRawInfo {
+    error: i32,
+    width: u32,
+    height: u32,
+    make: [c_char; 64],
+    model: [c_char; 64],
+    lens: [c_char; 128],
+    iso: f32,
+    shutter: f32,
+    aperture: f32,
+    focal: f32,
+    timestamp: i64,
+}
+
 extern "C" {
-    fn fng_raw_decode(path: *const std::os::raw::c_char) -> FngRawImage;
+    fn fng_raw_decode(path: *const c_char, half: c_int) -> FngRawImage;
+    fn fng_raw_info(path: *const c_char) -> FngRawInfo;
     fn fng_raw_free(data: *mut u16);
 }
 
-fn decode_raw(path: &Path) -> Result<Image16, EngineError> {
-    let c_path = CString::new(path.to_string_lossy().as_bytes())
-        .map_err(|e| EngineError::Decode(e.to_string()))?;
+fn c_path(path: &Path) -> Result<CString, EngineError> {
+    CString::new(path.to_string_lossy().as_bytes()).map_err(|e| EngineError::Decode(e.to_string()))
+}
+
+fn raw_info(path: &Path) -> Result<FngRawInfo, EngineError> {
+    let c_path = c_path(path)?;
+    let info = {
+        let _gate = raw_gate();
+        // SAFETY: the shim only reads the path and returns a plain struct by value.
+        unsafe { fng_raw_info(c_path.as_ptr()) }
+    };
+    if info.error != 0 {
+        let error = info.error;
+        return Err(EngineError::Decode(format!("LibRaw error {error}")));
+    }
+    Ok(info)
+}
+
+fn decode_raw(path: &Path, size: RawSize) -> Result<Image16, EngineError> {
+    let c_path = c_path(path)?;
+    let half = c_int::from(size == RawSize::Half);
     // SAFETY: the shim returns either an error with null data, or a malloc'd buffer of
     // width * height * 3 u16 values that we copy and then free exactly once.
-    let raw = unsafe { fng_raw_decode(c_path.as_ptr()) };
+    let raw = {
+        let _gate = raw_gate();
+        unsafe { fng_raw_decode(c_path.as_ptr(), half) }
+    };
     if raw.error != 0 {
         if !raw.data.is_null() {
             unsafe { fng_raw_free(raw.data) };
@@ -173,6 +304,84 @@ mod tests {
         assert!(is_supported(Path::new("A.RAF")));
         assert!(is_supported(Path::new("b.TIFF")));
         assert!(!is_supported(Path::new("c.heic")));
+    }
+
+    #[test]
+    fn decode_scan_info_raster() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.jpg");
+        ImageBuffer::from_pixel(20, 10, Rgb([10u8, 20, 30])).save(&path).unwrap();
+        let info = scan_info(&path).unwrap();
+        assert_eq!((info.width, info.height), (20, 10));
+        assert_eq!(info.meta.file_bytes, std::fs::metadata(&path).unwrap().len());
+        assert!(info.meta.camera.is_empty());
+    }
+
+    #[test]
+    fn decode_sized_half_raster_equals_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        ImageBuffer::from_pixel(6, 4, Rgb([255u8, 0, 128])).save(&path).unwrap();
+        assert_eq!(decode_file_sized(&path, RawSize::Half).unwrap(), decode_file(&path).unwrap());
+    }
+
+    #[test]
+    fn decode_scan_info_bad_raw() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad.raf");
+        std::fs::write(&path, "not an image").unwrap();
+        assert!(matches!(scan_info(&path), Err(EngineError::Decode(_))));
+    }
+
+    #[test]
+    fn decode_rfc3339_utc() {
+        assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_utc(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_764_934_245), "2025-12-05T11:30:45Z");
+    }
+
+    fn sample_raws() -> Vec<std::path::PathBuf> {
+        let dir = std::env::var("FNG_SAMPLES").expect("FNG_SAMPLES");
+        let mut raws: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().map_or(false, |e| e.eq_ignore_ascii_case("raf")))
+            .collect();
+        raws.sort();
+        raws
+    }
+
+    #[test]
+    #[ignore]
+    fn decode_real_raw_scan_info_and_half() {
+        let raws = sample_raws();
+        let path = raws.first().expect("no .RAF in FNG_SAMPLES");
+        let info = scan_info(path).unwrap();
+        let full = decode_file(path).unwrap();
+        assert_eq!((info.width, info.height), (full.width, full.height));
+        let half = decode_file_sized(path, RawSize::Half).unwrap();
+        assert!((half.width as i64 - (full.width / 2) as i64).abs() <= 2, "{} vs {}", half.width, full.width);
+        assert!((half.height as i64 - (full.height / 2) as i64).abs() <= 2, "{} vs {}", half.height, full.height);
+        assert!(!info.meta.camera.is_empty());
+        assert!(info.meta.iso.is_some());
+    }
+
+    #[test]
+    #[ignore]
+    fn decode_real_raw_half_four_threads() {
+        let raws = sample_raws();
+        assert!(raws.len() >= 4, "need 4 RAF files");
+        let start = std::time::Instant::now();
+        let handles: Vec<_> = raws
+            .into_iter()
+            .take(4)
+            .map(|p| std::thread::spawn(move || decode_file_sized(&p, RawSize::Half)))
+            .collect();
+        for h in handles {
+            assert!(h.join().unwrap().is_ok());
+        }
+        let elapsed = start.elapsed();
+        assert!(elapsed.as_secs_f64() < 12.0, "{elapsed:?}");
     }
 
     #[test]
