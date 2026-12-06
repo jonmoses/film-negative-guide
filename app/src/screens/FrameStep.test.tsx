@@ -16,7 +16,7 @@ const click = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 describe("FrameStep", () => {
   it("shows summary and needs-review state", () => {
     render(<FrameStep />);
-    expect(screen.getByText("Frame found on 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Frame found on 9 of 11")).toBeInTheDocument();
     expect(screen.queryByText(/Could not find this frame reliably/)).not.toBeInTheDocument();
     const thumb = screen.getByRole("button", { name: "_DSF0003.RAF" });
     expect(within(thumb).getByText("Check")).toBeInTheDocument();

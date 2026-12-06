@@ -80,7 +80,7 @@ fn import_two_pngs() {
     let env = setup();
     let calls = Mutex::new(Vec::new());
     let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
-    let result = import_pipeline(&env.state, &env.sources, &target, |p| calls.lock().unwrap().push(p.done)).unwrap();
+    let result = import_pipeline(&env.state, &env.sources, &target, |p| calls.lock().unwrap().push(p)).unwrap();
     assert_eq!(result.roll.frames.len(), 2);
     let lib = fng_library::Library::open(&env.lib_root()).unwrap();
     for f in &result.roll.frames {
@@ -90,7 +90,13 @@ fn import_two_pngs() {
     }
     let calls = calls.into_inner().unwrap();
     assert_eq!(calls.len(), 2);
-    assert_eq!(calls.iter().max(), Some(&2));
+    assert_eq!(calls.iter().map(|p| p.done).max(), Some(2));
+    for p in &calls {
+        assert_eq!((p.job.as_str(), p.stage.as_str(), p.total), ("import", "done", 2));
+        assert_eq!(p.roll_id, result.roll.id);
+        assert_eq!(p.fraction, p.done as f32 / 2.0);
+        assert_eq!((p.frame_id.as_ref(), p.eta_ms, p.frame_ms), (None, None, None));
+    }
     // Saved roll matches.
     let saved = get_roll(&env.state, &result.roll.id).unwrap();
     assert_eq!(saved, result.roll);

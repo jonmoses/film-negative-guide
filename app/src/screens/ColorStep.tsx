@@ -12,9 +12,11 @@ import { latestOnly } from "../lib/latest";
 type Scope = "roll" | "frame";
 interface Draft { scope: Scope; adjust: Adjust }
 
-const ZERO: Adjust = { vividness: 0, brightness: 0, temperature: 0, tint: 0 };
+const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 
-const SLIDERS: { key: keyof Adjust; label: string; min: number; max: number; step: number; left?: string; right?: string }[] = [
+type SliderKey = "vividness" | "brightness" | "temperature" | "tint";
+
+const SLIDERS: { key: SliderKey; label: string; min: number; max: number; step: number; left?: string; right?: string }[] = [
   { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, left: "Soft", right: "Vivid" },
   { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1 },
   { key: "temperature", label: "Temperature", min: -100, max: 100, step: 1, left: "Cool", right: "Warm" },
@@ -152,7 +154,7 @@ export default function ColorStep() {
     return (target === "roll" ? roll?.adjust : frame?.adjust) ?? ZERO;
   };
 
-  const onChange = (key: keyof Adjust, v: number) => {
+  const onChange = (key: SliderKey, v: number) => {
     const base = draftRef.current?.scope === scope ? draftRef.current.adjust : stored(scope);
     if (!base) return;
     const next = { scope, adjust: { ...base, [key]: v } };
@@ -160,7 +162,7 @@ export default function ColorStep() {
     setDraft(next);
   };
 
-  const onCommit = async (key: keyof Adjust, v: number) => {
+  const onCommit = async (key: SliderKey, v: number) => {
     if (!roll || !frame) return;
     const base = stored(scope);
     if (!base) return;

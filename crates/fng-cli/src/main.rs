@@ -72,6 +72,8 @@ fn process(input: &Path, vividness: f32, rule: ClipRule) -> Result<(Image16, Det
         flip_h: false,
         status: det.status,
         confidence: det.confidence,
+        straighten: 0.0,
+        flip_v: false,
     };
     let frame = extract_frame(&proxy, &geom, Interp::Bilinear, None);
     let analysis = analyze(&frame, 0.1);

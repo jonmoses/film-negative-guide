@@ -85,6 +85,13 @@ fn summary(roll: &Roll) -> RollSummary {
         film_stock: roll.film_stock.clone(),
         frame_count: roll.frames.len(),
         created_at: roll.created_at.clone(),
+        needs_review: 0,
+        pending: 0,
+        adjusted: 0,
+        exported: 0,
+        disk_bytes: 0,
+        cover_frame_ids: Vec::new(),
+        scanned_at: roll.created_at.clone(),
     }
 }
 
@@ -228,11 +235,13 @@ impl Library {
                 height: 0,
                 geometry: Geometry::full(),
                 adjust: Adjust::default(),
+                meta: None,
+                exported_at: None,
             });
             new_frame_ids.push(id);
         }
         write_roll(&dir, &roll)?;
-        Ok(ImportResult { roll, new_frame_ids, skipped })
+        Ok(ImportResult { roll, new_frame_ids, skipped, canceled: false })
     }
 
     pub fn roll_dir(&self, roll_id: &str) -> Result<PathBuf, LibraryError> {

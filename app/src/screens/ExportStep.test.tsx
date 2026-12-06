@@ -13,7 +13,7 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const HQ = { name: "Highest Quality", builtin: true, format: "tiff", bit_depth: 16, quality: 100, long_edge: null };
+const HQ = { name: "Highest Quality", builtin: true, format: "tiff", bit_depth: 16, quality: 100, long_edge: null, naming: "{name}" };
 
 describe("ExportStep", () => {
   it("lists built-in presets with Highest Quality selected", () => {
@@ -24,7 +24,7 @@ describe("ExportStep", () => {
     expect(screen.getByText("16-bit TIFF at full size, for further editing.")).toBeInTheDocument();
     expect(screen.getByText("JPEG, 2048 px on the long edge.")).toBeInTheDocument();
     expect(screen.getByText("JPEG at full size, quality 95.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export 3 frames" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Export 11 frames" })).toBeEnabled();
   });
 
   it("main view and side panel are direct children of the app grid", () => {
@@ -42,15 +42,15 @@ describe("ExportStep", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "_DSF0001.RAF" }));
     expect(screen.getByRole("button", { name: "Export 1 frame" })).toBeEnabled();
     click("Select all");
-    expect(screen.getByRole("button", { name: "Export 3 frames" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Export 11 frames" })).toBeEnabled();
   });
 
   it("exports with defaults", async () => {
     const spy = vi.spyOn(mockApi, "exportFrames");
     render(<ExportStep />);
-    click("Export 3 frames");
-    await waitFor(() => expect(screen.getByText(/Exported 3 files to/)).toBeInTheDocument());
-    expect(spy).toHaveBeenCalledWith("roll-1", ["f1", "f2", "f3"], HQ, null, expect.any(Function));
+    click("Export 11 frames");
+    await waitFor(() => expect(screen.getByText(/Exported 11 files to/)).toBeInTheDocument(), { timeout: 3000 });
+    expect(spy).toHaveBeenCalledWith("roll-1", Array.from({ length: 11 }, (_, i) => `f${i + 1}`), HQ, null, expect.any(Function));
   });
 
   it("customized Social Media exports as Custom", async () => {
@@ -59,9 +59,9 @@ describe("ExportStep", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Social Media" }));
     click("Customize");
     fireEvent.change(screen.getByLabelText("Quality"), { target: { value: "70" } });
-    click("Export 3 frames");
+    click("Export 11 frames");
     await waitFor(() => expect(spy).toHaveBeenCalled());
-    expect(spy.mock.calls[0][2]).toEqual({ name: "Custom", builtin: false, format: "jpeg", bit_depth: 8, quality: 70, long_edge: 2048 });
+    expect(spy.mock.calls[0][2]).toEqual({ name: "Custom", builtin: false, format: "jpeg", bit_depth: 8, quality: 70, long_edge: 2048, naming: "{name}" });
   });
 
   it("Customize fields follow format and resize", () => {
@@ -103,16 +103,16 @@ describe("ExportStep", () => {
     expect(screen.getByText("Roll's Exports folder")).toBeInTheDocument();
     click("Choose folder…");
     await waitFor(() => expect(screen.getByText("/tmp/out")).toBeInTheDocument());
-    click("Export 3 frames");
+    click("Export 11 frames");
     await waitFor(() => expect(spy).toHaveBeenCalled());
     expect(spy.mock.calls[0][3]).toBe("/tmp/out");
   });
 
   it("Show in Finder reveals dest_dir", async () => {
-    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/x/out", files: ["a.tif"] });
+    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/x/out", files: ["a.tif"], canceled: false });
     const spy = vi.spyOn(mockApi, "revealPath");
     render(<ExportStep />);
-    click("Export 3 frames");
+    click("Export 11 frames");
     await waitFor(() => expect(screen.getByRole("button", { name: "Show in Finder" })).toBeInTheDocument());
     click("Show in Finder");
     expect(spy).toHaveBeenCalledWith("/x/out");

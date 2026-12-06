@@ -46,7 +46,7 @@ export default function ExportStep() {
 
   const effective = (): ExportPreset | null => {
     if (!preset) return null;
-    if (fields && !sameFields(fields, fieldsOf(preset))) return { name: "Custom", builtin: false, ...fields };
+    if (fields && !sameFields(fields, fieldsOf(preset))) return { name: "Custom", builtin: false, naming: preset.naming, ...fields };
     return preset;
   };
 
@@ -82,7 +82,7 @@ export default function ExportStep() {
     if (!fields) return;
     setSaveError(null);
     try {
-      const s = await api.saveExportPreset({ name: saveName, builtin: false, ...fields });
+      const s = await api.saveExportPreset({ name: saveName, builtin: false, naming: preset?.naming ?? "{name}", ...fields });
       setSettings(s);
       setPresetName(saveName);
       setSaving(false);

@@ -196,6 +196,7 @@ fn settings_defaults_and_round_trip() {
             bit_depth: 8,
             quality: 90,
             long_edge: Some(3000),
+            naming: "{name}".into(),
         }],
     };
     saved.save_to(&path).unwrap();

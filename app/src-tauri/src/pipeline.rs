@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use fng_engine::analyze::{analyze, Analysis};
 use fng_engine::convert::{convert, levels};
@@ -28,9 +29,40 @@ const EXPORT_THREADS: usize = 2;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Progress {
+    /// "import" or "export".
+    pub job: String,
+    pub roll_id: String,
+    pub frame_id: Option<String>,
+    pub file_name: String,
+    /// "copying", "reading", "edges", "color", "writing", "done" or "failed".
+    pub stage: String,
+    pub status: Option<FrameStatus>,
     pub done: usize,
     pub total: usize,
-    pub file_name: String,
+    pub fraction: f32,
+    pub elapsed_ms: u64,
+    pub eta_ms: Option<u64>,
+    pub frame_ms: Option<u64>,
+}
+
+impl Progress {
+    /// A finished-frame event: `fraction = done / total`, `stage = "done"`.
+    fn finished(job: &str, roll_id: &str, file_name: &str, done: usize, total: usize, started: Instant) -> Progress {
+        Progress {
+            job: job.to_string(),
+            roll_id: roll_id.to_string(),
+            frame_id: None,
+            file_name: file_name.to_string(),
+            stage: "done".to_string(),
+            status: None,
+            done,
+            total,
+            fraction: if total == 0 { 1.0 } else { done as f32 / total as f32 },
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            eta_ms: None,
+            frame_ms: None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -55,6 +87,8 @@ pub struct AnalysisView {
 pub struct ExportOutcome {
     pub dest_dir: String,
     pub files: Vec<String>,
+    #[serde(default)]
+    pub canceled: bool,
 }
 
 fn s<E: ToString>(e: E) -> String {
@@ -134,6 +168,8 @@ fn detected_geometry(proxy: &Image16, keep: &Geometry) -> Geometry {
         flip_h: keep.flip_h,
         status: d.status,
         confidence: d.confidence,
+        straighten: keep.straighten,
+        flip_v: keep.flip_v,
     }
 }
 
@@ -156,6 +192,7 @@ pub fn import_pipeline(
     target: &ImportTarget,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ImportResult, String> {
+    let started = Instant::now();
     let lib = state.library();
     let mut result = {
         let _rolls = lock(&state.rolls);
@@ -173,7 +210,7 @@ pub fn import_pipeline(
                 let outcome = build_proxy(&lib, &roll_id, frame)
                     .map(|(full, proxy)| (full.width, full.height, detected_geometry(&proxy, &base)));
                 let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                on_progress(Progress { done: n, total, file_name: frame.file_name.clone() });
+                on_progress(Progress::finished("import", &roll_id, &frame.file_name, n, total, started));
                 (frame.id.clone(), outcome)
             })
             .collect()
@@ -326,6 +363,7 @@ pub fn export_pipeline(
     dest_dir: Option<PathBuf>,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ExportOutcome, String> {
+    let started = Instant::now();
     let lib = state.library();
     let roll = lib.load_roll(roll_id).map_err(s)?;
     let dest = match dest_dir {
@@ -363,11 +401,11 @@ pub fn export_pipeline(
                 })()
                 .map_err(|e: String| format!("{}: {e}", frame.file_name));
                 let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                on_progress(Progress { done: n, total, file_name: frame.file_name.clone() });
+                on_progress(Progress::finished("export", roll_id, &frame.file_name, n, total, started));
                 result
             })
             .collect()
     });
     let files = results.into_iter().collect::<Result<Vec<_>, _>>()?;
-    Ok(ExportOutcome { dest_dir: dest.to_string_lossy().into_owned(), files })
+    Ok(ExportOutcome { dest_dir: dest.to_string_lossy().into_owned(), files, canceled: false })
 }

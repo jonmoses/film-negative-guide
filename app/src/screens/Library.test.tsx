@@ -21,7 +21,7 @@ describe("Library", () => {
   it("lists rolls", async () => {
     await renderLibrary();
     expect(screen.getByText("Kodak Gold 200")).toBeInTheDocument();
-    expect(screen.getByText("3 frames")).toBeInTheDocument();
+    expect(screen.getByText("11 frames")).toBeInTheDocument();
   });
 
   it("opens a roll on click", async () => {

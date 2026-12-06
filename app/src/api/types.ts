@@ -1,21 +1,29 @@
 export type Id = string;
 export type Point = [number, number];
+export type Triple = [number, number, number];
 export type FrameStatus = "auto" | "needs_review" | "confirmed";
-export interface Geometry { corners: [Point, Point, Point, Point]; inset: number; rotation: 0 | 90 | 180 | 270; flip_h: boolean; status: FrameStatus; confidence: number }
-export interface Adjust { vividness: number; brightness: number; temperature: number; tint: number }
-export interface Frame { id: Id; file_name: string; width: number; height: number; geometry: Geometry; adjust: Adjust }
+export interface Geometry { corners: [Point, Point, Point, Point]; inset: number; rotation: 0 | 90 | 180 | 270; flip_h: boolean; status: FrameStatus; confidence: number; straighten: number; flip_v: boolean }
+export interface Adjust { vividness: number; exposure: number; brightness: number; temperature: number; tint: number; black_trim: Triple; white_trim: Triple }
+export interface ScanMeta { camera: string; lens: string; iso: number | null; shutter_s: number | null; aperture: number | null; focal_mm: number | null; taken_at: string | null; file_bytes: number }
+export interface Frame { id: Id; file_name: string; width: number; height: number; geometry: Geometry; adjust: Adjust; meta: ScanMeta | null; exported_at: string | null }
 export interface Roll { id: Id; kind: "roll" | "loose"; name: string; film_stock: string; created_at: string; adjust: Adjust; frames: Frame[] }
-export interface RollSummary { id: Id; kind: "roll" | "loose"; name: string; film_stock: string; frame_count: number; created_at: string }
+export interface RollSummary { id: Id; kind: "roll" | "loose"; name: string; film_stock: string; frame_count: number; created_at: string; needs_review: number; pending: number; adjusted: number; exported: number; disk_bytes: number; cover_frame_ids: Id[]; scanned_at: string }
 export type ImportTarget = { kind: "roll"; name: string; film_stock: string } | { kind: "loose" };
-export interface ImportOutcome { roll: Roll; new_frame_ids: Id[]; skipped: string[] }
+export interface ImportOutcome { roll: Roll; new_frame_ids: Id[]; skipped: string[]; canceled: boolean }
 export type ClipRule = "offset" | "width_fraction" | "pixel_share";
 export interface Tuning { clip_rule: ClipRule; edge_percentile: number }
-export interface ExportPreset { name: string; builtin: boolean; format: "jpeg" | "tiff"; bit_depth: 8 | 16; quality: number; long_edge: number | null }
+export interface ExportPreset { name: string; builtin: boolean; format: "jpeg" | "tiff"; bit_depth: 8 | 16; quality: number; long_edge: number | null; naming: string }
 export interface Settings { library_root: string; tuning: Tuning; export_presets: ExportPreset[] } // built-in presets first, then user presets
-export interface AnalysisView { hist: [number[], number[], number[]]; lo: number[]; hi: number[]; black: number[]; white: number[] } // hist: 256 bins each
-export interface Progress { done: number; total: number; file_name: string }
-export interface ExportOutcome { dest_dir: string; files: string[] }
+export interface AnalysisView { hist: [number[], number[], number[]]; lo: number[]; hi: number[]; black: number[]; white: number[]; auto_black: number[]; auto_white: number[]; clip_low: number[]; clip_high: number[] } // hist: 256 bins each
+export type Stage = "copying" | "reading" | "edges" | "color" | "writing" | "done" | "failed";
+export interface Progress { job: "import" | "export"; roll_id: Id; frame_id: Id | null; file_name: string; stage: Stage; status: FrameStatus | null;
+  done: number; total: number; fraction: number; elapsed_ms: number; eta_ms: number | null; frame_ms: number | null }
+export interface ExportOutcome { dest_dir: string; files: string[]; canceled: boolean }
 export interface AdjustOverride { roll_adjust?: Adjust; frame_adjust?: Adjust }
+export interface ViewRequest { source: "proxy" | "full"; rect: [number, number, number, number]; out_width: number; out_height: number; mode: "positive" | "negative"; clipping: boolean }
+/** x, y: pixels of the full-resolution frame; negative 0..1; positive 0..255. */
+export interface Probe { x: number; y: number; negative: Triple; positive: Triple }
+export interface ExportEstimate { files: number; bytes: number; free_bytes: number | null; frames: { frame_id: Id; width: number; height: number; bytes: number }[] }
 
 export interface Api {
   listRolls(): Promise<RollSummary[]>;
@@ -41,4 +49,12 @@ export interface Api {
   saveExportPreset(preset: ExportPreset): Promise<Settings>;
   deleteExportPreset(name: string): Promise<Settings>;
   exportFrames(rollId: Id, frameIds: Id[], preset: ExportPreset, destDir: string | null, onProgress: (p: Progress) => void): Promise<ExportOutcome>;
+  renderView(rollId: Id, frameId: Id, view: ViewRequest, override?: AdjustOverride): Promise<Blob>;
+  /** x, y normalized 0..1 in the oriented frame. */
+  probePixel(rollId: Id, frameId: Id, x: number, y: number, override?: AdjustOverride): Promise<Probe>;
+  getThumbnail(rollId: Id, frameId: Id, kind: "positive" | "scan"): Promise<Blob>;
+  getFrameSize(rollId: Id, frameId: Id, geometry: Geometry): Promise<[number, number]>;
+  processPending(rollId: Id, onProgress: (p: Progress) => void): Promise<ImportOutcome>;
+  cancelJob(job: "import" | "export"): Promise<void>;
+  estimateExport(rollId: Id, frameIds: Id[], preset: ExportPreset): Promise<ExportEstimate>;
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { mockApi, resetMock } from "../api/mock";
-import type { AdjustOverride } from "../api";
+import type { Adjust, AdjustOverride } from "../api";
 import { useStore, initialState } from "../store";
 import ColorStep from "./ColorStep";
 
@@ -16,7 +16,7 @@ const click = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 const slider = (name: string) => screen.getByRole("slider", { name });
 const change = (name: string, value: number) => fireEvent.change(slider(name), { target: { value: String(value) } });
 const commit = (name: string) => fireEvent.keyUp(slider(name), { key: "ArrowRight" });
-const zero = { vividness: 0, brightness: 0, temperature: 0, tint: 0 };
+const zero: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 
 describe("ColorStep", () => {
   it("starts on Whole roll and saves roll adjustments on commit", async () => {
@@ -28,7 +28,7 @@ describe("ColorStep", () => {
     expect(screen.getByText("These apply to every frame on the roll. Set them first.")).toBeInTheDocument();
     change("Vividness", 3);
     commit("Vividness");
-    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", { vividness: 3, brightness: 0, temperature: 0, tint: 0 }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", { ...zero, vividness: 3 }));
     expect(useStore.getState().roll?.adjust.vividness).toBe(3);
   });
 
@@ -44,7 +44,7 @@ describe("ColorStep", () => {
       expect(hit).toBeDefined();
       expect(hit![0]).toBe("roll-1");
       expect(hit![1]).toBe("f1");
-      expect(hit![3]).toEqual({ roll_adjust: { vividness: 3, brightness: 0, temperature: 0, tint: 0 } });
+      expect(hit![3]).toEqual({ roll_adjust: { ...zero, vividness: 3 } });
     });
     expect(save).not.toHaveBeenCalled();
   });
@@ -66,7 +66,7 @@ describe("ColorStep", () => {
   });
 
   it("resets the roll", async () => {
-    useStore.setState((s) => ({ roll: { ...s.roll!, adjust: { vividness: 2, brightness: 5, temperature: -3, tint: 1 } } }));
+    useStore.setState((s) => ({ roll: { ...s.roll!, adjust: { ...zero, vividness: 2, brightness: 5, temperature: -3, tint: 1 } } }));
     const spy = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     click("Reset roll");
@@ -75,7 +75,7 @@ describe("ColorStep", () => {
   });
 
   it("copies and pastes frame adjustments", async () => {
-    const f1 = { vividness: 1.5, brightness: 4, temperature: -6, tint: 2 };
+    const f1: Adjust = { ...zero, vividness: 1.5, brightness: 4, temperature: -6, tint: 2 };
     useStore.setState((s) => ({
       roll: { ...s.roll!, frames: s.roll!.frames.map((f) => (f.id === "f1" ? { ...f, adjust: f1 } : f)) },
     }));
