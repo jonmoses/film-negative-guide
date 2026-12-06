@@ -56,11 +56,25 @@ pub enum ClipRule {
 pub struct Tuning {
     pub clip_rule: ClipRule,
     pub edge_percentile: f32,
+    /// Room the automatic white point leaves above the histogram's high edge, as a share of its width.
+    #[serde(default = "default_white_room")]
+    pub white_room: f32,
+    /// Room the automatic black point leaves below the low edge, as a share of the width.
+    #[serde(default = "default_black_room")]
+    pub black_room: f32,
+}
+
+fn default_white_room() -> f32 {
+    0.08
+}
+
+fn default_black_room() -> f32 {
+    0.04
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Tuning { clip_rule: ClipRule::Offset, edge_percentile: 0.1 }
+        Tuning { clip_rule: ClipRule::Offset, edge_percentile: 0.1, white_room: default_white_room(), black_room: default_black_room() }
     }
 }
 
@@ -228,6 +242,9 @@ mod tests {
         let t = Tuning::default();
         assert_eq!(t.clip_rule, ClipRule::Offset);
         assert_eq!(t.edge_percentile, 0.1);
+        assert_eq!((t.white_room, t.black_room), (0.08, 0.04));
+        let old: Tuning = serde_json::from_str(r#"{"clip_rule":"offset","edge_percentile":0.1}"#).unwrap();
+        assert_eq!(old, t);
         assert_eq!(serde_json::to_string(&ClipRule::WidthFraction).unwrap(), "\"width_fraction\"");
     }
 

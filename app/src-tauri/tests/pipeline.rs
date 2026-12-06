@@ -243,7 +243,9 @@ fn roll_and_frame_adjust_combine_in_analysis_view() {
     set_frame_adjust(&env.state, &rid, &fid, Adjust { vividness: 1.0, ..Adjust::default() }).unwrap();
     let v = analysis_view(&env.state, &rid, &fid, None).unwrap();
     assert_eq!(v.hist[0].len(), 256);
-    assert!((v.white[0] - (v.hi[0] - 0.03)).abs() < 0.001, "{} vs {}", v.white[0], v.hi[0]);
+    // Automatic room (8% of the width) above the high edge, then the combined vividness of 3.0.
+    let expected = v.hi[0] + 0.08 * (v.hi[0] - v.lo[0]) - 0.03;
+    assert!((v.white[0] - expected).abs() < 0.001, "{} vs {}", v.white[0], expected);
 }
 
 #[test]
@@ -253,7 +255,7 @@ fn set_tuning_changes_white_and_saves() {
     let (rid, fid) = (r.roll.id.clone(), r.roll.frames[0].id.clone());
     let ov = AdjustOverride { roll_adjust: Some(Adjust { vividness: 5.0, ..Adjust::default() }), frame_adjust: None };
     let before = analysis_view(&env.state, &rid, &fid, Some(&ov)).unwrap();
-    set_tuning(&env.state, Tuning { clip_rule: ClipRule::PixelShare, edge_percentile: 0.1 }).unwrap();
+    set_tuning(&env.state, Tuning { clip_rule: ClipRule::PixelShare, edge_percentile: 0.1, ..Tuning::default() }).unwrap();
     let after = analysis_view(&env.state, &rid, &fid, Some(&ov)).unwrap();
     assert_ne!(before.white, after.white);
     let text = std::fs::read_to_string(env.dir.path().join("config").join("config.json")).unwrap();

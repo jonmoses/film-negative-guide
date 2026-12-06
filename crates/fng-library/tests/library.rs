@@ -188,7 +188,7 @@ fn settings_defaults_and_round_trip() {
 
     let saved = Settings {
         library_root: t.path().join("lib"),
-        tuning: Tuning { clip_rule: ClipRule::PixelShare, edge_percentile: 0.2 },
+        tuning: Tuning { clip_rule: ClipRule::PixelShare, edge_percentile: 0.2, ..Tuning::default() },
         export_presets: vec![ExportPreset {
             name: "Mine".into(),
             builtin: false,
