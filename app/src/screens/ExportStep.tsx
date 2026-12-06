@@ -1,31 +1,36 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { ExportOutcome, ExportPreset, Id, Progress } from "../api";
+import type { Adjust, ExportEstimate, ExportOutcome, ExportPreset, Frame, Id, Progress } from "../api";
 import { useStore } from "../store";
-import Stepper from "../components/Stepper";
-import BlobImage from "../components/BlobImage";
+import { Panel, ProgressBar, Section, Thumb, ToolButton, Toolbar, TopBar } from "../ui";
+import { formatBytes, formatEta } from "../lib/format";
+import "./export.css";
 
-const DESCRIPTIONS: Record<string, string> = {
-  "Highest Quality": "16-bit TIFF at full size, for further editing.",
-  "Social Media": "JPEG, 2048 px on the long edge.",
-  "Full-Size JPEG": "JPEG at full size, quality 95.",
-};
+const ESTIMATE_MS = 200;
+const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 
-type Fields = Pick<ExportPreset, "format" | "bit_depth" | "quality" | "long_edge">;
-const fieldsOf = (p: ExportPreset): Fields => ({ format: p.format, bit_depth: p.bit_depth, quality: p.quality, long_edge: p.long_edge });
+type Fields = Pick<ExportPreset, "format" | "bit_depth" | "quality" | "long_edge" | "naming">;
+const fieldsOf = (p: ExportPreset): Fields => ({ format: p.format, bit_depth: p.bit_depth, quality: p.quality, long_edge: p.long_edge, naming: p.naming });
 const sameFields = (a: Fields, b: Fields) =>
-  a.format === b.format && a.bit_depth === b.bit_depth && a.quality === b.quality && a.long_edge === b.long_edge;
+  a.format === b.format && a.bit_depth === b.bit_depth && a.quality === b.quality && a.long_edge === b.long_edge && a.naming === b.naming;
+
+const isPending = (f: Frame) => f.width === 0;
+const isAdjusted = (f: Frame) => JSON.stringify(f.adjust) !== JSON.stringify(ZERO);
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const formatLabel = (f: Fields) => (f.format === "tiff" ? `TIFF ${f.bit_depth}` : "JPEG");
+const presetNote = (p: ExportPreset) =>
+  p.format === "tiff" ? `TIFF ${p.bit_depth}` : p.long_edge !== null ? `JPEG ${p.long_edge}` : `JPEG q${p.quality}`;
 
 export default function ExportStep() {
   const roll = useStore((s) => s.roll);
   const settings = useStore((s) => s.settings);
   const setSettings = useStore((s) => s.setSettings);
+  const goTo = useStore((s) => s.goTo);
   const presets = settings?.export_presets ?? [];
 
-  const [selected, setSelected] = useState<Set<Id>>(() => new Set(roll?.frames.map((f) => f.id) ?? []));
+  const [selected, setSelected] = useState<Set<Id>>(() => new Set(roll?.frames.filter((f) => !isPending(f)).map((f) => f.id) ?? []));
   const [presetName, setPresetName] = useState<string | null>(presets[0]?.name ?? null);
   const preset = presets.find((p) => p.name === presetName) ?? presets[0] ?? null;
-  const [customOpen, setCustomOpen] = useState(false);
   const [fields, setFields] = useState<Fields | null>(preset ? fieldsOf(preset) : null);
   const [saving, setSaving] = useState(false);
   const [saveName, setSaveName] = useState("");
@@ -35,21 +40,45 @@ export default function ExportStep() {
   const [exporting, setExporting] = useState(false);
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [estimate, setEstimate] = useState<ExportEstimate | null>(null);
 
-  if (!roll) return null;
+  const ids = roll ? roll.frames.filter((f) => selected.has(f.id) && !isPending(f)).map((f) => f.id) : [];
+  const n = ids.length;
+  const modified = !!(preset && fields && !sameFields(fields, fieldsOf(preset)));
+  const effective: ExportPreset | null = preset && fields ? (modified ? { name: "Custom", builtin: false, ...fields } : preset) : null;
 
+  const estimateKey = JSON.stringify([roll?.id, ids, effective]);
+  useEffect(() => {
+    if (!roll || !effective || ids.length === 0) {
+      setEstimate(null);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      api.estimateExport(roll.id, ids, effective).then((e) => live && setEstimate(e)).catch(() => live && setEstimate(null));
+    }, ESTIMATE_MS);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [estimateKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const perFrame = useMemo(() => new Map((estimate?.frames ?? []).map((f) => [f.frame_id, f])), [estimate]);
+
+  if (!roll) {
+    return (
+      <div className="xs">
+        <TopBar title="Film Negative Guide" step="export" onStep={goTo} />
+      </div>
+    );
+  }
+
+  const ready = roll.frames.filter((f) => !isPending(f));
   const choosePreset = (p: ExportPreset) => {
     setPresetName(p.name);
     setFields(fieldsOf(p));
   };
   const update = (patch: Partial<Fields>) => setFields((f) => (f ? { ...f, ...patch } : f));
-
-  const effective = (): ExportPreset | null => {
-    if (!preset) return null;
-    if (fields && !sameFields(fields, fieldsOf(preset))) return { name: "Custom", builtin: false, ...fields };
-    return preset;
-  };
-
   const toggle = (id: Id) =>
     setSelected((s) => {
       const next = new Set(s);
@@ -58,19 +87,14 @@ export default function ExportStep() {
       return next;
     });
 
-  const ids = roll.frames.filter((f) => selected.has(f.id)).map((f) => f.id);
-  const n = ids.length;
-
   const doExport = async () => {
-    const p = effective();
-    if (!p || n === 0) return;
+    if (!effective || n === 0) return;
     setExporting(true);
     setOutcome(null);
     setError(null);
     setProgress(null);
     try {
-      const out = await api.exportFrames(roll.id, ids, p, destDir, setProgress);
-      setOutcome(out);
+      setOutcome(await api.exportFrames(roll.id, ids, effective, destDir, setProgress));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -103,114 +127,163 @@ export default function ExportStep() {
     if (dir) setDestDir(dir);
   };
 
+  const short = estimate && estimate.free_bytes !== null && estimate.bytes > estimate.free_bytes;
+
   return (
-    <div className="app">
-      <Stepper />
-      <main className="main-view export-main">
-        <div className="export-actions">
-          <button onClick={() => setSelected(new Set(roll.frames.map((f) => f.id)))}>Select all</button>
-          <button onClick={() => setSelected(new Set())}>Select none</button>
+    <div className="xs">
+      <TopBar
+        title={roll.name}
+        sub={roll.film_stock || undefined}
+        step="export"
+        onStep={goTo}
+        right={<button type="button" className="pill" onClick={() => goTo("library")}>Library</button>}
+      />
+      <Toolbar label="Selection">
+        <ToolButton onClick={() => setSelected(new Set(ready.map((f) => f.id)))}>Select all</ToolButton>
+        <ToolButton onClick={() => setSelected(new Set())}>None</ToolButton>
+        <ToolButton onClick={() => setSelected(new Set(ready.filter(isAdjusted).map((f) => f.id)))}>Adjusted only</ToolButton>
+        <span className="spacer" />
+        <span className="mono dim">{`${n} of ${roll.frames.length} selected`}</span>
+      </Toolbar>
+      <div className="xs-body">
+        <div className="xs-grid">
+          {roll.frames.map((frame, i) => {
+            const pending = isPending(frame);
+            const on = !pending && selected.has(frame.id);
+            const est = on ? perFrame.get(frame.id) : undefined;
+            return (
+              <div key={frame.id} className={`ex${on ? " sel" : ""}${pending ? " pending" : ""}`}>
+                {pending ? <div className="thm well" aria-hidden="true" /> : <Thumb rollId={roll.id} frameId={frame.id} kind="positive" />}
+                <div>
+                  <label>
+                    <input type="checkbox" aria-label={pad2(i + 1)} checked={on} disabled={pending} onChange={() => toggle(frame.id)} />
+                    {pad2(i + 1)}
+                  </label>
+                  <span>{pending ? "Not processed" : est ? `${est.width}×${est.height}` : "—"}</span>
+                </div>
+                {!pending && fields && (
+                  <div>
+                    <span>{formatLabel(fields)}</span>
+                    <span>{est ? formatBytes(est.bytes) : "—"}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-        <div className="export-grid">
-          {roll.frames.map((frame) => (
-            <label key={frame.id} className="export-thumb">
-              <BlobImage load={() => api.renderPreview(roll.id, frame.id, 320)} deps={[roll.id, frame.id]} alt="" />
-              <input type="checkbox" checked={selected.has(frame.id)} onChange={() => toggle(frame.id)} />
-              {frame.file_name}
-            </label>
-          ))}
-        </div>
-      </main>
-      <aside className="side-panel">
-        <h2>Preset</h2>
-        <ul className="preset-list">
-          {presets.map((p) => (
-            <li key={p.name}>
-              <label>
-                <input type="radio" name="preset" checked={preset?.name === p.name} onChange={() => choosePreset(p)} />
-                {p.name}
-              </label>
-              {p.builtin ? <div className="hint">{DESCRIPTIONS[p.name]}</div> : <button onClick={() => deletePreset(p.name)}>Delete</button>}
-            </li>
-          ))}
-        </ul>
-        <button aria-expanded={customOpen} onClick={() => setCustomOpen((o) => !o)}>Customize</button>
-        {customOpen && fields && (
-          <div className="customize">
-            <label>
-              Format
-              <select value={fields.format} onChange={(e) => update({ format: e.target.value as Fields["format"] })}>
-                <option value="jpeg">JPEG</option>
-                <option value="tiff">TIFF</option>
-              </select>
-            </label>
-            {fields.format === "jpeg" && (
-              <label>
-                Quality
-                <input type="number" min={1} max={100} value={fields.quality} onChange={(e) => update({ quality: Number(e.target.value) })} />
-              </label>
-            )}
-            {fields.format === "tiff" && (
-              <label>
-                Bit depth
-                <select value={fields.bit_depth} onChange={(e) => update({ bit_depth: Number(e.target.value) as 8 | 16 })}>
-                  <option value={8}>8</option>
-                  <option value={16}>16</option>
-                </select>
-              </label>
-            )}
-            <label>
-              Resize
-              <select
-                value={fields.long_edge === null ? "full" : "long"}
-                onChange={(e) => update({ long_edge: e.target.value === "full" ? null : (preset?.long_edge ?? 2048) })}
-              >
-                <option value="full">Full size</option>
-                <option value="long">Long edge</option>
-              </select>
-            </label>
-            {fields.long_edge !== null && (
-              <label>
-                Pixels
-                <input type="number" min={100} max={20000} value={fields.long_edge} onChange={(e) => update({ long_edge: Number(e.target.value) })} />
-              </label>
-            )}
-            {saving ? (
-              <div>
+        <Panel side="right">
+          <Section title="Presets" aside={<button type="button" className="xs-link" onClick={() => setSaving(true)}>+ new</button>}>
+            <ul className="pre">
+              {presets.map((p) => (
+                <li key={p.name} className={preset?.name === p.name ? "on" : undefined}>
+                  <label>
+                    <input type="radio" name="preset" checked={preset?.name === p.name} onChange={() => choosePreset(p)} />
+                    {p.name}
+                  </label>
+                  {p.builtin ? <small>{presetNote(p)}</small> : <button type="button" className="xs-link" onClick={() => void deletePreset(p.name)}>Delete</button>}
+                </li>
+              ))}
+            </ul>
+            {saving && (
+              <div className="xs-save">
                 <label>
                   Preset name
                   <input type="text" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
                 </label>
-                <button onClick={savePreset} disabled={!saveName.trim()}>Save</button>
-                <button onClick={() => { setSaving(false); setSaveError(null); }}>Cancel</button>
-                {saveError && <div role="alert">{saveError}</div>}
+                <ToolButton onClick={() => void savePreset()} disabled={!saveName.trim()}>Save</ToolButton>
+                <ToolButton onClick={() => { setSaving(false); setSaveError(null); }}>Cancel</ToolButton>
+                {saveError && <div role="alert" className="warn">{saveError}</div>}
               </div>
-            ) : (
-              <button onClick={() => setSaving(true)}>Save as preset…</button>
             )}
+          </Section>
+          {fields && (
+            <Section title="Settings" aside={modified ? "modified ●" : undefined}>
+              <div className="xs-form">
+                <label htmlFor="xs-format">Format</label>
+                <select id="xs-format" value={fields.format} onChange={(e) => update({ format: e.target.value as Fields["format"] })}>
+                  <option value="jpeg">JPEG</option>
+                  <option value="tiff">TIFF</option>
+                </select>
+                {fields.format === "tiff" && (
+                  <>
+                    <label htmlFor="xs-depth">Bit depth</label>
+                    <select id="xs-depth" value={fields.bit_depth} onChange={(e) => update({ bit_depth: Number(e.target.value) as 8 | 16 })}>
+                      <option value={8}>8</option>
+                      <option value={16}>16</option>
+                    </select>
+                  </>
+                )}
+                {fields.format === "jpeg" && (
+                  <>
+                    <label htmlFor="xs-quality">Quality</label>
+                    <input id="xs-quality" type="number" min={1} max={100} value={fields.quality}
+                      onChange={(e) => update({ quality: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })} />
+                  </>
+                )}
+                <label htmlFor="xs-long">Long edge</label>
+                <select id="xs-long" value={fields.long_edge === null ? "full" : "px"}
+                  onChange={(e) => update({ long_edge: e.target.value === "full" ? null : (preset?.long_edge ?? 2048) })}>
+                  <option value="full">Full size</option>
+                  <option value="px">Pixels</option>
+                </select>
+                {fields.long_edge !== null && (
+                  <>
+                    <label htmlFor="xs-px">Pixels</label>
+                    <input id="xs-px" type="number" min={100} max={20000} value={fields.long_edge}
+                      onChange={(e) => update({ long_edge: Number(e.target.value) })} />
+                  </>
+                )}
+                <span>Profile</span>
+                <span className="mono">sRGB</span>
+                <label htmlFor="xs-naming">Naming</label>
+                <span>
+                  <input id="xs-naming" type="text" placeholder="{name}" value={fields.naming} onChange={(e) => update({ naming: e.target.value })} />
+                  <small className="dim mono">{"{name} {roll} {frame}"}</small>
+                </span>
+                <span>Folder</span>
+                <span className="xs-folder">
+                  <span className="mono" title={destDir ?? undefined}>{destDir ?? `…/${roll.name}/Exports/${effective?.name ?? ""}`}</span>
+                  <ToolButton onClick={() => void pickFolder()}>Choose…</ToolButton>
+                  {destDir !== null && <ToolButton onClick={() => setDestDir(null)}>Default</ToolButton>}
+                </span>
+              </div>
+            </Section>
+          )}
+          <Section title="Output">
+            <dl className="kv">
+              <dt>Files</dt>
+              <dd>{n}</dd>
+              <dt>Total size</dt>
+              <dd>{estimate ? `≈ ${formatBytes(estimate.bytes)}` : "—"}</dd>
+              <dt>Free space</dt>
+              <dd>{estimate && estimate.free_bytes !== null ? formatBytes(estimate.free_bytes) : "—"}</dd>
+            </dl>
+            {short && <div className="warn">Not enough free space</div>}
+          </Section>
+          <div className="xs-run">
+            {exporting && (
+              <>
+                <div className="xs-prog mono">
+                  <span>{`Writing ${progress?.done ?? 0} of ${progress?.total ?? n}`}</span>
+                  <span>{formatEta(progress?.eta_ms ?? null)}</span>
+                </div>
+                <ProgressBar fraction={progress?.fraction ?? 0} />
+                <ToolButton onClick={() => void api.cancelJob("export")}>Cancel</ToolButton>
+              </>
+            )}
+            {!exporting && outcome && (
+              <div className="xs-done">
+                <span>{outcome.canceled ? `Export canceled after ${outcome.files.length} files` : `Exported ${outcome.files.length} files`}</span>
+                <ToolButton onClick={() => void api.revealPath(outcome.dest_dir)}>Show in Finder</ToolButton>
+              </div>
+            )}
+            {error && <div role="alert" className="warn">{error}</div>}
+            <button type="button" className="cta" disabled={n === 0 || exporting} onClick={() => void doExport()}>
+              {n === 1 ? "Export 1 frame" : `Export ${n} frames`}
+            </button>
           </div>
-        )}
-        <h2>Destination</h2>
-        <div>{destDir ?? "Roll's Exports folder"}</div>
-        <button onClick={pickFolder}>Choose folder…</button>
-        {destDir !== null && <button onClick={() => setDestDir(null)}>Use default</button>}
-        <button className="primary" disabled={n === 0 || exporting} onClick={doExport}>
-          {n === 1 ? "Export 1 frame" : `Export ${n} frames`}
-        </button>
-        {exporting && progress && (
-          <div>
-            <progress value={progress.done} max={progress.total} />
-            <div>{`Exporting ${progress.done} of ${progress.total}: ${progress.file_name}`}</div>
-          </div>
-        )}
-        {outcome && (
-          <div>
-            <div>{`Exported ${outcome.files.length} files to ${outcome.dest_dir}`}</div>
-            <button onClick={() => api.revealPath(outcome.dest_dir)}>Show in Finder</button>
-          </div>
-        )}
-        {error && <div role="alert">{error}</div>}
-      </aside>
+        </Panel>
+      </div>
     </div>
   );
 }

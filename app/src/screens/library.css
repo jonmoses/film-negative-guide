@@ -1,0 +1,26 @@
+.library.lib-glow { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.lib-glow::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 55% 75% at 0 0, rgba(255, 45, 20, 0.26), transparent 70%); pointer-events: none; }
+.lib-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 0.7em; padding: 0.7em 1.4em; }
+.lib-title { font: italic 600 1.4em/1 Fraunces, serif; }
+.lib-sub { font: 400 0.76em "IBM Plex Mono", monospace; letter-spacing: 0.12em; color: var(--dim); }
+.lib-sp { flex: 1; }
+.lib-search { font: 400 0.88em "IBM Plex Mono", monospace; border: 0.08em solid #4a1d15; border-radius: 2em; padding: 0.3em 1em; background: transparent; color: inherit; width: 16em; }
+.lib-pill { font: 400 0.8em "IBM Plex Mono", monospace; letter-spacing: 0.08em; color: #c98b7e; background: transparent; border: 0.08em solid #4a1d15; padding: 0.4em 0.9em; border-radius: 2em; white-space: nowrap; }
+.lib-body { position: relative; z-index: 2; flex: 1; overflow: auto; }
+.lib-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(14em, 1fr)); gap: 1.4em; padding: 1.1em 1.4em; align-content: start; }
+.lib-card { all: unset; cursor: pointer; display: block; transition: transform 0.3s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.lib-card:hover { transform: translateY(-0.4em); }
+.lib-card:focus-visible .lib-mat { box-shadow: 0 1em 2em rgba(0, 0, 0, 0.75), 0 0 0 0.14em var(--red), 0 0 2em rgba(255, 74, 42, 0.5); }
+.lib-mat { background: var(--paper); padding: 0.5em; box-shadow: 0 1em 2em rgba(0, 0, 0, 0.75); display: grid; grid-template-columns: 2fr 1fr; gap: 0.25em; min-height: 8em; }
+.lib-mat .thm { width: 100%; height: 100%; aspect-ratio: 1; object-fit: cover; }
+.lib-mat > div { display: grid; gap: 0.25em; }
+.lib-name { margin: 0.55em 0 0.2em; font: italic 600 1.3em/1.1 Fraunces, serif; }
+.lib-meta { font: 400 0.76em/1.5 "IBM Plex Mono", monospace; color: var(--dim); }
+.lib-card .pb { height: 0.22em; margin-top: 0.4em; }
+.lib-table { width: calc(100% - 2.8em); margin: 1.1em 1.4em; border-collapse: collapse; font: 400 0.82em "IBM Plex Mono", monospace; }
+.lib-table th { text-align: left; color: var(--dim); font-weight: 400; letter-spacing: 0.08em; padding: 0.3em 0.5em; border-bottom: 0.06em solid #4a1d15; }
+.lib-table td { padding: 0.35em 0.5em; border-bottom: 0.06em solid #20100c; }
+.lib-table tbody tr { cursor: pointer; }
+.lib-table tbody tr:hover { background: rgba(255, 45, 20, 0.06); }
+.lib-link { all: unset; cursor: pointer; }
+.lib-foot { position: relative; z-index: 2; display: flex; align-items: center; gap: 0.7em; padding: 0.5em 1.4em; border-top: 0.06em solid #20100c; font: 400 0.8em "IBM Plex Mono", monospace; color: var(--dim); }

@@ -1,6 +1,7 @@
 mod commands;
 pub mod pipeline;
 pub mod state;
+pub mod view;
 
 use fng_library::Settings;
 
@@ -18,6 +19,8 @@ pub fn run() {
             commands::get_roll,
             commands::rename_roll,
             commands::import_files,
+            commands::process_pending,
+            commands::cancel_job,
             commands::get_scan_preview,
             commands::set_geometry,
             commands::apply_geometry_to_roll,
@@ -33,6 +36,11 @@ pub fn run() {
             commands::save_export_preset,
             commands::delete_export_preset,
             commands::export_frames,
+            commands::render_view,
+            commands::probe_pixel,
+            commands::get_thumbnail,
+            commands::get_frame_size,
+            commands::estimate_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fng_engine::{Adjust, Geometry};
+use fng_engine::{Adjust, FrameStatus, Geometry};
 
 use crate::model::*;
 use crate::settings::write_atomic;
@@ -77,7 +77,30 @@ fn empty_loose() -> Roll {
     }
 }
 
-fn summary(roll: &Roll) -> RollSummary {
+fn summary(roll: &Roll, dir: &Path) -> RollSummary {
+    let pending = roll.frames.iter().filter(|f| f.width == 0).count();
+    let needs_review = roll
+        .frames
+        .iter()
+        .filter(|f| f.width != 0 && f.geometry.status == FrameStatus::NeedsReview)
+        .count();
+    let adjusted = roll.frames.iter().filter(|f| f.adjust != Adjust::default()).count();
+    let exported = roll.frames.iter().filter(|f| f.exported_at.is_some()).count();
+    let cover_frame_ids =
+        roll.frames.iter().filter(|f| f.width != 0).take(3).map(|f| f.id.clone()).collect();
+    let scanned_at = roll
+        .frames
+        .iter()
+        .filter_map(|f| f.meta.as_ref().and_then(|m| m.taken_at.clone()))
+        .min()
+        .unwrap_or_else(|| roll.created_at.clone());
+    let files_dir = dir.join("Originals");
+    let disk_bytes = roll
+        .frames
+        .iter()
+        .filter_map(|f| fs::metadata(files_dir.join(&f.file_name)).ok())
+        .map(|m| m.len())
+        .sum();
     RollSummary {
         id: roll.id.clone(),
         kind: roll.kind,
@@ -85,6 +108,13 @@ fn summary(roll: &Roll) -> RollSummary {
         film_stock: roll.film_stock.clone(),
         frame_count: roll.frames.len(),
         created_at: roll.created_at.clone(),
+        needs_review,
+        pending,
+        adjusted,
+        exported,
+        disk_bytes,
+        cover_frame_ids,
+        scanned_at,
     }
 }
 
@@ -123,11 +153,11 @@ impl Library {
         let mut out = Vec::new();
         let loose = self.load_roll(LOOSE_ID)?;
         if !loose.frames.is_empty() {
-            out.push(summary(&loose));
+            out.push(summary(&loose, &self.loose_dir()));
         }
-        let mut rolls: Vec<Roll> = self.scan_rolls()?.into_iter().map(|(_, r)| r).collect();
-        rolls.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        out.extend(rolls.iter().map(summary));
+        let mut rolls = self.scan_rolls()?;
+        rolls.sort_by(|a, b| b.1.created_at.cmp(&a.1.created_at));
+        out.extend(rolls.iter().map(|(d, r)| summary(r, d)));
         Ok(out)
     }
 
@@ -163,6 +193,16 @@ impl Library {
     }
 
     pub fn import(&self, paths: &[PathBuf], target: &ImportTarget) -> Result<ImportResult, LibraryError> {
+        self.import_with(paths, target, &mut |_, _, _| {})
+    }
+
+    /// `import`, calling `on_copied(done, total, file_name)` after each file is copied.
+    pub fn import_with(
+        &self,
+        paths: &[PathBuf],
+        target: &ImportTarget,
+        on_copied: &mut dyn FnMut(usize, usize, &str),
+    ) -> Result<ImportResult, LibraryError> {
         let mut files = Vec::new();
         for path in paths {
             if path.is_dir() {
@@ -217,9 +257,11 @@ impl Library {
         let originals = dir.join("Originals");
         fs::create_dir_all(&originals)?;
         let mut new_frame_ids = Vec::new();
-        for file in accepted {
+        let total = accepted.len();
+        for (i, file) in accepted.into_iter().enumerate() {
             let file_name = unique_name(&originals, &file);
             fs::copy(&file, originals.join(&file_name))?;
+            on_copied(i + 1, total, &file_name);
             let id = uuid::Uuid::new_v4().to_string();
             roll.frames.push(Frame {
                 id: id.clone(),
@@ -228,11 +270,13 @@ impl Library {
                 height: 0,
                 geometry: Geometry::full(),
                 adjust: Adjust::default(),
+                meta: None,
+                exported_at: None,
             });
             new_frame_ids.push(id);
         }
         write_roll(&dir, &roll)?;
-        Ok(ImportResult { roll, new_frame_ids, skipped })
+        Ok(ImportResult { roll, new_frame_ids, skipped, canceled: false })
     }
 
     pub fn roll_dir(&self, roll_id: &str) -> Result<PathBuf, LibraryError> {

@@ -1,8 +1,25 @@
 import { create } from "zustand";
 import { api } from "./api";
-import type { Adjust, Id, Roll, Settings } from "./api";
+import type { Adjust, Geometry, Id, Roll, Settings } from "./api";
 
 export type Screen = "library" | "import" | "frame" | "color" | "export";
+
+export type Patch =
+  | { kind: "roll_adjust"; adjust: Adjust }
+  | { kind: "frame_adjust"; frameId: Id; adjust: Adjust }
+  | { kind: "geometry"; frameId: Id; geometry: Geometry };
+export interface HistoryEntry { label: string; detail: string; undo: Patch; redo: Patch }
+
+const WHITE_LIGHT_KEY = "fng.whiteLight";
+const HISTORY_LIMIT = 100;
+
+function readWhiteLight(): boolean {
+  try {
+    return localStorage.getItem(WHITE_LIGHT_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
 
 export interface StoreState {
   screen: Screen;
@@ -11,6 +28,10 @@ export interface StoreState {
   settings: Settings | null;
   clipboard: Adjust | null;
   tuningOpen: boolean;
+  whiteLight: boolean;
+  selectedIds: Id[];
+  history: HistoryEntry[];
+  cursor: number;
 }
 
 export interface StoreActions {
@@ -22,6 +43,12 @@ export interface StoreActions {
   setSettings(settings: Settings): void;
   setClipboard(adjust: Adjust | null): void;
   toggleTuning(): void;
+  setWhiteLight(on: boolean): void;
+  setSelectedIds(ids: Id[]): void;
+  pushHistory(entry: HistoryEntry): void;
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+  clearHistory(): void;
 }
 
 export const initialState: StoreState = {
@@ -31,16 +58,46 @@ export const initialState: StoreState = {
   settings: null,
   clipboard: null,
   tuningOpen: false,
+  whiteLight: readWhiteLight(),
+  selectedIds: [],
+  history: [],
+  cursor: 0,
 };
 
-export const useStore = create<StoreState & StoreActions>()((set) => ({
+const freshHistory = { history: [] as HistoryEntry[], cursor: 0, selectedIds: [] as Id[] };
+
+/** Saves `patch` through the Api. */
+async function savePatch(rollId: Id, patch: Patch): Promise<void> {
+  switch (patch.kind) {
+    case "roll_adjust":
+      return api.setRollAdjust(rollId, patch.adjust);
+    case "frame_adjust":
+      return api.setFrameAdjust(rollId, patch.frameId, patch.adjust);
+    case "geometry":
+      return api.setGeometry(rollId, patch.frameId, patch.geometry);
+  }
+}
+
+/** `roll` with `patch` applied. */
+function withPatch(roll: Roll, patch: Patch): Roll {
+  switch (patch.kind) {
+    case "roll_adjust":
+      return { ...roll, adjust: patch.adjust };
+    case "frame_adjust":
+      return { ...roll, frames: roll.frames.map((f) => (f.id === patch.frameId ? { ...f, adjust: patch.adjust } : f)) };
+    case "geometry":
+      return { ...roll, frames: roll.frames.map((f) => (f.id === patch.frameId ? { ...f, geometry: patch.geometry } : f)) };
+  }
+}
+
+export const useStore = create<StoreState & StoreActions>()((set, get) => ({
   ...initialState,
   goTo: (screen) => set({ screen }),
   openRoll: async (rollId, to) => {
     const roll = await api.getRoll(rollId);
-    set({ roll, selectedFrameId: roll.frames[0]?.id ?? null, screen: to === "frame" ? "frame" : "color" });
+    set({ roll, selectedFrameId: roll.frames[0]?.id ?? null, screen: to === "frame" ? "frame" : "color", ...freshHistory });
   },
-  setRoll: (roll) => set({ roll }),
+  setRoll: (roll) => set((s) => (s.roll && s.roll.id !== roll.id ? { roll, ...freshHistory } : { roll })),
   selectFrame: (id) => set({ selectedFrameId: id }),
   loadSettings: async () => {
     const settings = await api.getSettings();
@@ -49,4 +106,37 @@ export const useStore = create<StoreState & StoreActions>()((set) => ({
   setSettings: (settings) => set({ settings }),
   setClipboard: (adjust) => set({ clipboard: adjust }),
   toggleTuning: () => set((s) => ({ tuningOpen: !s.tuningOpen })),
+  setWhiteLight: (on) => {
+    try {
+      localStorage.setItem(WHITE_LIGHT_KEY, String(on));
+    } catch {
+      // Storage unavailable: keep the value for this session only.
+    }
+    set({ whiteLight: on });
+  },
+  setSelectedIds: (ids) => set({ selectedIds: ids }),
+  pushHistory: (entry) =>
+    set((s) => {
+      const history = [...s.history.slice(0, s.cursor), entry].slice(-HISTORY_LIMIT);
+      return { history, cursor: history.length };
+    }),
+  undo: async () => {
+    const { roll, history, cursor } = get();
+    if (!roll || cursor === 0) return;
+    const entry = history[cursor - 1];
+    await savePatch(roll.id, entry.undo);
+    const now = get().roll;
+    if (!now || now.id !== roll.id) return;
+    set({ roll: withPatch(now, entry.undo), cursor: cursor - 1 });
+  },
+  redo: async () => {
+    const { roll, history, cursor } = get();
+    if (!roll || cursor >= history.length) return;
+    const entry = history[cursor];
+    await savePatch(roll.id, entry.redo);
+    const now = get().roll;
+    if (!now || now.id !== roll.id) return;
+    set({ roll: withPatch(now, entry.redo), cursor: cursor + 1 });
+  },
+  clearHistory: () => set({ history: [], cursor: 0 }),
 }));

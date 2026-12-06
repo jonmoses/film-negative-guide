@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FNG · Lights On, pro layout</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400;1,9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+    --red: #ff4a2a; --ink: #f1ddd3; --dim: #b3776a; --deep: #7d4a40; --line: #3a1710; --paper: #f4ecdf; --bg: #0d0706; --pan: #120908; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #070303; color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  .intro { padding: 36px 40px 6px; max-width: 940px; }
+  .intro h1 { font: italic 600 40px/1.05 Fraunces, Georgia, serif; margin: 0 0 10px; color: #ff5a3c; text-shadow: 0 0 34px rgba(255,60,30,.6); }
+  .intro p, .why { color: #c9a79d; margin: 0; }
+  section { padding: 30px 40px 10px; }
+  section h2 { font: italic 600 30px/1 Fraunces, Georgia, serif; margin: 0 0 6px; color: #ff5a3c; }
+  .why { max-width: 900px; margin-bottom: 18px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .win { container-type: inline-size; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 70px -20px #000, 0 0 0 1px rgba(255,120,90,.1); }
+  .w { font: 400 .98cqw/1.35 "IBM Plex Sans", -apple-system, sans-serif; aspect-ratio: 16 / 10.2; display: flex; flex-direction: column; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); }
+  .pair .w { font-size: 1.62cqw; }
+  .w img { display: block; object-fit: cover; }
+  .w.red::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 55% 75% at 0 0, rgba(255,45,20,.26), transparent 70%); pointer-events: none; animation: glow 5s ease-in-out infinite; }
+  .w.red::after { content: ""; position: absolute; inset: 0; background: var(--grain); opacity: .14; mix-blend-mode: overlay; pointer-events: none; z-index: 9; }
+  @keyframes glow { 50% { opacity: .7; } }
+  .grow { flex: 1; min-height: 0; min-width: 0; }
+  .m { font-family: "IBM Plex Mono", ui-monospace, monospace; } .d { color: var(--dim); } .r { color: #ff7a5c; }
+  .serif { font: italic 600 1em Fraunces, serif; }
+  .lights { display: flex; gap: .45em; } .lights i { width: .8em; height: .8em; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .top { display: flex; align-items: center; gap: 1.1em; padding: .7em 1.1em; flex: none; position: relative; z-index: 2; border-bottom: .08em solid var(--line); background: var(--bg); }
+  .ttl { font: italic 600 1.7em/1 Fraunces, serif; } .sub { font: 400 .8em "IBM Plex Mono", monospace; color: var(--dim); letter-spacing: .08em; }
+  .tabs { margin: 0 auto; display: flex; gap: 2em; } .tabs span { font: italic 400 1.3em Fraunces, serif; color: var(--deep); padding-bottom: .2em; } .tabs span b { font: 500 .6em "IBM Plex Mono", monospace; font-style: normal; margin-right: .5em; vertical-align: .2em; }
+  .tabs .on { color: #ffd9cc; border-bottom: .12em solid var(--red); box-shadow: 0 .5em .7em -.45em var(--red); }
+  .pill { font: 400 .8em "IBM Plex Mono", monospace; letter-spacing: .08em; color: #c98b7e; border: .08em solid #4a1d15; padding: .4em .9em; border-radius: 2em; white-space: nowrap; }
+  .cta { display: block; text-align: center; font: italic 600 1.2em Fraunces, serif; background: var(--red); color: #1a0603; padding: .55em 1.2em; border-radius: 2em; box-shadow: 0 0 1.4em rgba(255,74,42,.5); white-space: nowrap; }
+  .lamp { display: flex; align-items: center; gap: .5em; font: 400 .8em "IBM Plex Mono", monospace; letter-spacing: .08em; color: #cfcfcf; border: .08em solid #3a3a3a; border-radius: 2em; padding: .35em .9em .35em .45em; }
+  .lamp i { width: 1.9em; height: 1.05em; border-radius: 1em; background: #e9e9e9; position: relative; } .lamp i::after { content: ""; position: absolute; right: .12em; top: .12em; width: .8em; height: .8em; border-radius: 50%; background: #121212; }
+  /* toolbar */
+  .bar { display: flex; align-items: center; gap: .9em; padding: .45em 1.1em; border-bottom: .08em solid var(--line); background: var(--pan); flex: none; font-size: .88em; position: relative; z-index: 2; }
+  .sg { display: flex; border: .08em solid #4a1d15; border-radius: .35em; overflow: hidden; } .sg span { padding: .25em .7em; color: var(--dim); border-right: .08em solid #4a1d15; font-family: "IBM Plex Mono", monospace; } .sg span:last-child { border: 0; } .sg .on { background: #3a1710; color: #ffd9cc; }
+  .tg { padding: .25em .7em; border: .08em solid #4a1d15; border-radius: .35em; color: var(--dim); font-family: "IBM Plex Mono", monospace; } .tg.on { border-color: var(--red); color: #ffd9cc; box-shadow: 0 0 .6em rgba(255,74,42,.4); }
+  .sp { flex: 1; } kbd { font: 500 .85em "IBM Plex Mono", monospace; border: .08em solid #4a1d15; border-radius: .25em; padding: 0 .35em; color: var(--dim); margin-left: .3em; }
+  /* panels */
+  .pan { flex: none; background: var(--pan); padding: .8em .9em; overflow: hidden; display: flex; flex-direction: column; gap: .75em; position: relative; z-index: 2; } .pan.l { width: 17%; border-right: .08em solid var(--line); } .pan.rt { width: 25.5%; border-left: .08em solid var(--line); }
+  .hd { font: 500 .78em "IBM Plex Mono", monospace; letter-spacing: .16em; color: var(--dim); text-transform: uppercase; display: flex; justify-content: space-between; border-bottom: .08em solid var(--line); padding-bottom: .3em; margin-bottom: .45em; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: .16em .8em; font-size: .88em; } .kv span:nth-child(odd) { color: var(--dim); } .kv span:nth-child(even) { text-align: right; font-family: "IBM Plex Mono", monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hist { width: 100%; height: 7.2em; display: block; background: #060303; border: .08em solid var(--line); border-radius: .3em; }
+  table { width: 100%; border-collapse: collapse; font: 400 .86em "IBM Plex Mono", monospace; } th, td { text-align: right; padding: .14em .3em; font-weight: 400; } thead th { color: var(--dim); font-size: .88em; letter-spacing: .08em; } tbody th { text-align: left; }
+  td.box { background: #060303; border: .08em solid var(--line); border-radius: .2em; } .cr { color: #ff6a6a; } .cg { color: #5fd67a; } .cb { color: #6aa2ff; } .warn { color: #ffc24a; }
+  .sld { display: grid; grid-template-columns: 6.6em 1fr 3.6em; align-items: center; gap: .6em; margin-bottom: .5em; } .sld b { font: italic 400 1.12em Fraunces, serif; }
+  .sld .num { font: 500 .9em "IBM Plex Mono", monospace; background: #060303; border: .08em solid var(--line); border-radius: .25em; text-align: right; padding: .15em .4em; color: #ffd9cc; }
+  .sld small { grid-column: 2 / 4; font: 400 .74em "IBM Plex Mono", monospace; color: var(--deep); margin-top: -.35em; }
+  .trk { height: .12em; background: #4a1d15; position: relative; } .trk i { position: absolute; top: 0; bottom: 0; background: var(--red); box-shadow: 0 0 .6em var(--red); } .trk::after { content: ""; position: absolute; left: 50%; top: -.25em; height: .6em; width: .08em; background: var(--deep); }
+  .trk u { position: absolute; top: -.42em; width: .95em; height: .95em; border-radius: 50%; background: var(--red); transform: translateX(-50%); box-shadow: 0 0 .8em rgba(255,74,42,.8), inset 0 0 0 .2em #0d0706, inset 0 0 0 .45em #ffb8a6; z-index: 1; }
+  .seg { display: flex; gap: 1.2em; font: italic 400 1.15em Fraunces, serif; color: var(--deep); } .seg .on { color: #ffd9cc; border-bottom: .1em solid var(--red); }
+  .btns { display: flex; gap: .4em; flex-wrap: wrap; } .btn { font: 400 .82em "IBM Plex Mono", monospace; border: .08em solid #4a1d15; border-radius: .35em; padding: .3em .7em; color: #e3bdb1; white-space: nowrap; }
+  .hl { list-style: none; margin: 0; padding: 0; font-size: .86em; } .hl li { display: flex; justify-content: space-between; padding: .14em 0; color: var(--dim); } .hl li.on { color: #ffd9cc; } .hl li span:last-child { font-family: "IBM Plex Mono", monospace; }
+  /* stage */
+  .stage { background: radial-gradient(ellipse at center, #262626 0, #141414 75%); display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  .plain { height: 90%; aspect-ratio: 1.01; position: relative; box-shadow: 0 1.4em 3em rgba(0,0,0,.7); } .plain img { width: 100%; height: 100%; }
+  .neg { position: absolute; inset: 0; clip-path: inset(0 0 0 62%); } .neg img { filter: invert(1) sepia(.75) hue-rotate(165deg) saturate(1.5) brightness(.8); }
+  .split { position: absolute; top: -3%; bottom: -3%; left: 62%; width: .12em; background: #fff; box-shadow: 0 0 .5em #000; } .split::after { content: "◂ ▸"; position: absolute; top: 50%; left: -1.45em; width: 3em; text-align: center; background: #fff; color: #111; border-radius: 1em; font-size: .8em; padding: .1em 0; }
+  .lbl { position: absolute; top: .6em; font: 500 .74em "IBM Plex Mono", monospace; letter-spacing: .14em; background: rgba(0,0,0,.6); color: #eee; padding: .15em .6em; border-radius: .2em; }
+  .probe { position: absolute; left: 41%; top: 55%; width: 1.3em; height: 1.3em; border: .1em solid #fff; border-radius: 50%; box-shadow: 0 0 0 .08em #000; }
+  .tip { position: absolute; left: 44.5%; top: 58%; background: rgba(10,10,10,.92); border: .08em solid #444; border-radius: .35em; padding: .45em .65em; font: 400 .82em/1.5 "IBM Plex Mono", monospace; color: #ddd; white-space: nowrap; box-shadow: 0 .5em 1em rgba(0,0,0,.6); }
+  .blink { position: absolute; left: 60%; top: 8%; width: 30%; height: 20%; background: repeating-linear-gradient(45deg, rgba(255,40,40,.75) 0 .3em, transparent .3em .6em); border-radius: 40% 60% 50% 40%; filter: blur(.05em); animation: bl 1.2s steps(2) infinite; mix-blend-mode: screen; }
+  @keyframes bl { 50% { opacity: .25; } }
+  /* strip + status */
+  .row { display: flex; gap: .45em; padding: .55em 1.1em .5em; flex: none; background: var(--bg); border-top: .08em solid var(--line); position: relative; z-index: 2; }
+  .th { width: 5em; flex: none; position: relative; opacity: .6; } .th img { width: 100%; height: 3.5em; } .th.on { opacity: 1; outline: .12em solid var(--red); box-shadow: 0 0 1em rgba(255,74,42,.6); }
+  .th span { display: flex; justify-content: space-between; font: 400 .7em "IBM Plex Mono", monospace; color: var(--dim); margin-top: .2em; } .th em { font-style: normal; } .dot { color: var(--red); }
+  .status { display: flex; gap: 1.6em; padding: .3em 1.1em; font: 400 .76em "IBM Plex Mono", monospace; color: var(--dim); background: #060303; border-top: .08em solid var(--line); flex: none; position: relative; z-index: 2; white-space: nowrap; }
+  /* frame step */
+  .scan { height: 92%; aspect-ratio: 1600 / 1068; position: relative; box-shadow: 0 1.4em 3em rgba(0,0,0,.7); } .scan > img { width: 100%; height: 100%; }
+  .scan svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .loupe { position: absolute; left: 3%; top: 8%; width: 9.5em; height: 9.5em; border-radius: 50%; border: .16em solid #fff; overflow: hidden; box-shadow: 0 .8em 1.6em rgba(0,0,0,.7); background: #000; }
+  .loupe img { position: absolute; width: 60em; height: auto; left: -7.2em; top: 3.2em; max-width: none; } .loupe::before, .loupe::after { content: ""; position: absolute; background: var(--red); z-index: 2; } .loupe::before { left: 50%; top: 0; bottom: 0; width: .06em; } .loupe::after { top: 50%; left: 0; right: 0; height: .06em; }
+  .fl { list-style: none; margin: 0; padding: 0; font-size: .86em; } .fl li { display: grid; grid-template-columns: 1.6em 1fr auto; gap: .4em; padding: .2em .3em; border-radius: .2em; color: var(--dim); } .fl li.on { background: #2a100b; color: #ffd9cc; } .fl li span:last-child { font-family: "IBM Plex Mono", monospace; }
+  .ok { color: #5fd67a; }
+  /* export */
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8em; padding: .9em 1.1em; align-content: start; overflow: hidden; position: relative; z-index: 2; }
+  .ex { background: var(--pan); border: .08em solid var(--line); border-radius: .3em; padding: .35em; font: 400 .74em "IBM Plex Mono", monospace; color: var(--dim); } .ex img { width: 100%; aspect-ratio: 1.25; margin-bottom: .3em; } .ex.sel { border-color: var(--red); color: #ffd9cc; } .ex div { display: flex; justify-content: space-between; }
+  .pre { list-style: none; margin: 0; padding: 0; } .pre li { display: flex; justify-content: space-between; padding: .3em .5em; border-radius: .25em; font-size: .92em; } .pre li.on { background: #2a100b; box-shadow: inset .16em 0 0 var(--red); } .pre small { font-family: "IBM Plex Mono", monospace; color: var(--dim); }
+  .pb { height: .5em; background: #2a100b; border-radius: .3em; overflow: hidden; } .pb i { display: block; height: 100%; width: calc(var(--p) * 100%); background: var(--red); box-shadow: 0 0 .8em var(--red); transition: width .7s cubic-bezier(.3,1.3,.5,1); border-radius: .3em; }
+  /* import */
+  .imp { display: flex; gap: 1.6em; padding: 1.1em 1.4em; position: relative; z-index: 2; }
+  .ringwrap { position: relative; width: 12.5em; height: 12.5em; flex: none; } .ringwrap svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); filter: drop-shadow(0 0 .7em rgba(255,74,42,.7)); }
+  .ringwrap circle { fill: none; stroke-width: 3; } .ringwrap .bg { stroke: #3a1710; } .ringwrap .fg { stroke: var(--red); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--p) * 100); transition: stroke-dashoffset .7s cubic-bezier(.3,1.3,.5,1); }
+  .cur { position: absolute; inset: 13%; border-radius: 50%; overflow: hidden; background: var(--paper); } .cur img { width: 100%; height: 100%; } .cur img.go { animation: soak 1s ease-out forwards; }
+  @keyframes soak { 0% { opacity: 0; filter: contrast(.3) brightness(1.6) sepia(.6); } 100% { opacity: 1; filter: none; } }
+  .big { font: italic 600 3.2em/1 Fraunces, serif; color: #ffd9cc; } .big small { font: 400 .24em "IBM Plex Mono", monospace; font-style: normal; letter-spacing: .14em; color: var(--dim); margin-left: .6em; }
+  .files { font: 400 .8em "IBM Plex Mono", monospace; } .files div { display: grid; grid-template-columns: 1fr 7.5em 3.2em; gap: .5em; padding: .16em 0; border-bottom: .06em solid #20100c; color: var(--dim); } .files .now { color: #ffd9cc; } .files .q { opacity: .45; } .files span:last-child { text-align: right; }
+  /* library */
+  .wall { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.4em; padding: 1.1em 1.4em; align-content: start; position: relative; z-index: 2; }
+  .fr { transition: transform .3s cubic-bezier(.2,1.6,.4,1); } .fr:hover { transform: translateY(-.4em); } .fr.sel .mat { box-shadow: 0 1em 2em rgba(0,0,0,.75), 0 0 0 .14em var(--red), 0 0 2em rgba(255,74,42,.5); }
+  .mat { background: var(--paper); padding: .5em; box-shadow: 0 1em 2em rgba(0,0,0,.75); display: grid; grid-template-columns: 2fr 1fr; gap: .25em; } .mat img { width: 100%; height: 100%; aspect-ratio: 1; } .mat div { display: grid; gap: .25em; }
+  .fr p { margin: .55em 0 .2em; font: italic 600 1.3em/1.1 Fraunces, serif; } .fr .meta { font: 400 .76em/1.5 "IBM Plex Mono", monospace; color: var(--dim); } .fr .pb { height: .22em; margin-top: .4em; }
+  input.fake { all: unset; font: 400 .88em "IBM Plex Mono", monospace; border: .08em solid #4a1d15; border-radius: 2em; padding: .3em 1em; color: var(--dim); width: 16em; }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Lights On, the pro layout</h1>
+  <p>Take 3 rebuilt as a working tool: every number visible, every value typeable, nothing hidden behind a mood. The safelight stays in the library and the import; the working steps are dense and neutral. All five screens are below.</p>
+</div>
+
+<section>
+  <h2>Color</h2>
+  <p class="why">Left: what the file is and what you have done to it. Center: the photo on neutral gray, with before/after split, clipping warnings, zoom to 100% and a readout under the cursor. Right: histogram with each channel's black and white points and clipped share, sliders with typed values that show roll + frame = result, and direct per-channel point trims, which is your manual method made exact.</p>
+  <div class="win"><div class="w">
+    <div class="top"><span class="lights"><i></i><i></i><i></i></span><span><span class="ttl">Slab</span> &nbsp;<span class="sub">LOMOGRAPHY 92 · FRAME 3 OF 11</span></span><span class="tabs"><span><b>I</b>Frame</span><span class="on"><b>II</b>Color</span><span><b>III</b>Export</span></span><span class="lamp"><i></i>WHITE LIGHT</span><span class="pill">LIBRARY</span></div>
+    <div class="bar"><span class="sg"><span>Fit</span><span>50%</span><span class="on">100%</span><span>200%</span></span><span class="sg"><span>Positive</span><span>Negative</span><span class="on">Split</span></span><span class="tg on">Clipping<kbd>J</kbd></span><span class="tg">Grid<kbd>G</kbd></span><span class="tg on">Readout<kbd>I</kbd></span><span class="sp"></span><span class="m d">_DSF9316_lomography92_120film.RAF</span><span class="sp"></span><span class="btn">↶ Undo</span><span class="btn">↷ Redo</span><span class="btn">Copy<kbd>⌘C</kbd></span><span class="btn">Paste<kbd>⌘V</kbd></span><span class="btn">Reset frame</span></div>
+    <div class="grow" style="display:flex">
+      <div class="pan l">
+        <div><div class="hd"><span>Scan</span></div><div class="kv"><span>Camera</span><span>X-T5</span><span>Lens</span><span>80mm f/2.8 Macro</span><span>Exposure</span><span>1/15 · f/8 · ISO 125</span><span>Scanned</span><span>2026-11-29 22:21</span><span>Sensor</span><span>7752 × 5178</span><span>Frame</span><span>4980 × 4960</span><span>File</span><span>27.4 MB RAF</span></div></div>
+        <div><div class="hd"><span>Frame edges</span><span class="ok">auto</span></div><div class="kv"><span>Confidence</span><span>0.92</span><span>Rotation</span><span>90° CW</span><span>Inset</span><span>1.0%</span><span>Keystone</span><span>0.4°</span></div></div>
+        <div class="grow"><div class="hd"><span>History</span><span>7</span></div><ul class="hl"><li><span>Import</span><span>22:31</span></li><li><span>Roll · Temperature</span><span>+6</span></li><li><span>Roll · Vividness</span><span>+1.0</span></li><li><span>Frame · Brightness</span><span>+4</span></li><li><span>Frame · Tint</span><span>−2</span></li><li><span>Frame · Red white pt</span><span>−0.6</span></li><li class="on"><span>Frame · Vividness</span><span>+0.5</span></li></ul></div>
+      </div>
+      <div class="stage grow"><div class="plain"><img src="img/p3.jpg"><div class="neg"><img src="img/p3.jpg"></div><i class="blink"></i><span class="lbl" style="left:.6em">AFTER</span><span class="lbl" style="right:.6em">BEFORE</span><i class="split"></i><i class="probe"></i>
+        <div class="tip"><span class="d">x 3104  y 2741</span><br><span class="cr">R 212</span> <span class="cg">G 198</span> <span class="cb">B 187</span> &nbsp;<span class="d">83% 78% 73%</span><br><span class="d">negative</span> .31 .42 .55</div></div></div>
+      <div class="pan rt">
+        <div><div class="hd"><span>Histogram</span><span>RGB · Luma · R · G · B</span></div>
+          <svg class="hist" viewBox="0 0 200 72" preserveAspectRatio="none"><g stroke="#2a100b" stroke-width=".5"><line x1="50" y1="0" x2="50" y2="72"/><line x1="100" y1="0" x2="100" y2="72"/><line x1="150" y1="0" x2="150" y2="72"/></g><path d="M0 72 C20 70, 30 24, 55 34 S90 60, 120 40 S170 12, 196 30 L200 72Z" fill="#ff4a4a" opacity=".55"/><path d="M0 72 C25 66, 40 36, 70 26 S110 52, 140 36 S180 26, 200 72Z" fill="#4ad66a" opacity=".5"/><path d="M0 72 C30 60, 50 42, 85 36 S130 14, 160 30 S190 48, 200 72Z" fill="#4a8cff" opacity=".55"/><g stroke-width="1.2"><line x1="6" y1="0" x2="6" y2="72" stroke="#ff6a6a"/><line x1="9" y1="0" x2="9" y2="72" stroke="#5fd67a"/><line x1="12" y1="0" x2="12" y2="72" stroke="#6aa2ff"/><line x1="189" y1="0" x2="189" y2="72" stroke="#ff6a6a" stroke-dasharray="3 2"/><line x1="194" y1="0" x2="194" y2="72" stroke="#5fd67a" stroke-dasharray="3 2"/><line x1="197" y1="0" x2="197" y2="72" stroke="#6aa2ff" stroke-dasharray="3 2"/></g></svg>
+          <table style="margin-top:.4em"><thead><tr><th></th><th>BLACK</th><th>WHITE</th><th>CLIP ▼</th><th>CLIP ▲</th></tr></thead><tbody>
+            <tr><th class="cr">R</th><td class="box">.118</td><td class="box">.871 <span class="r">−.006</span></td><td>0.1%</td><td class="warn">1.8%</td></tr>
+            <tr><th class="cg">G</th><td class="box">.204</td><td class="box">.742</td><td>0.1%</td><td>1.1%</td></tr>
+            <tr><th class="cb">B</th><td class="box">.297</td><td class="box">.655</td><td>0.2%</td><td>1.0%</td></tr></tbody></table>
+          <div class="m d" style="font-size:.74em;margin-top:.3em">Points are typeable. Red = your trim on top of auto.</div></div>
+        <div><div class="hd" style="align-items:flex-end"><span class="seg" style="letter-spacing:0;text-transform:none"><span>Whole roll</span><span class="on">This frame</span></span><span>roll + frame</span></div><div data-sliders></div></div>
+        <div class="btns"><span class="btn">Auto points</span><span class="btn">Match to frame…</span><span class="btn">Sync to selected</span><span class="btn">Save as look</span></div>
+        <span class="cta" style="margin-top:auto">Next: Export</span>
+      </div>
+    </div>
+    <div class="row" data-thumbs></div>
+    <div class="status"><span>100% · 4980 × 4960 px</span><span>sRGB · 16-bit</span><span>Clip rule: offset</span><span>Edge percentile 0.10</span><span>Render 38 ms</span><span class="sp"></span><span>← → frame</span><span>\ before/after</span><span>Z zoom</span><span>⇧ drag = fine</span><span>double-click = reset</span></div>
+  </div></div>
+</section>
+
+<section>
+  <h2>Frame</h2>
+  <p class="why">Every frame's detection status and confidence in a list, corners draggable with a loupe for pixel accuracy or typed as numbers, and the resulting size and aspect shown before you commit.</p>
+  <div class="win"><div class="w">
+    <div class="top"><span class="lights"><i></i><i></i><i></i></span><span><span class="ttl">Slab</span> &nbsp;<span class="sub">LOMOGRAPHY 92 · FRAME 1 OF 11</span></span><span class="tabs"><span class="on"><b>I</b>Frame</span><span><b>II</b>Color</span><span><b>III</b>Export</span></span><span class="lamp"><i></i>WHITE LIGHT</span><span class="pill">LIBRARY</span></div>
+    <div class="bar"><span class="sg"><span class="on">Fit</span><span>100%</span><span>200%</span></span><span class="tg on">Loupe<kbd>L</kbd></span><span class="tg on">Thirds<kbd>G</kbd></span><span class="tg">Show result<kbd>P</kbd></span><span class="sp"></span><span class="m d">9 auto · 2 need review · 0 confirmed</span><span class="sp"></span><span class="btn">↶ Undo</span><span class="btn">Re-detect<kbd>D</kbd></span><span class="btn">Re-detect all</span><span class="btn">Apply to all frames</span></div>
+    <div class="grow" style="display:flex">
+      <div class="pan l"><div class="grow"><div class="hd"><span>Frames</span><span>conf.</span></div><ul class="fl" data-frames></ul></div></div>
+      <div class="stage grow"><div class="scan"><img src="img/neg.jpg">
+        <svg viewBox="0 0 1000 1000" preserveAspectRatio="none"><path d="M0 0H1000V1000H0Z M153 21 L804 17 L806 979 L150 981Z" fill="rgba(0,0,0,.55)" fill-rule="evenodd"/><g stroke="rgba(255,255,255,.35)" stroke-width="1" vector-effect="non-scaling-stroke"><line x1="370" y1="19" x2="368" y2="980"/><line x1="587" y1="18" x2="587" y2="980"/><line x1="152" y1="340" x2="805" y2="338"/><line x1="151" y1="660" x2="806" y2="659"/></g><path d="M153 21 L804 17 L806 979 L150 981Z" fill="none" stroke="#ff4a2a" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+        <i class="probe" style="left:15.3%;top:2.1%;transform:translate(-50%,-50%);background:#ff4a2a"></i><i class="probe" style="left:80.4%;top:1.7%;transform:translate(-50%,-50%)"></i><i class="probe" style="left:80.6%;top:97.9%;transform:translate(-50%,-50%)"></i><i class="probe" style="left:15%;top:98.1%;transform:translate(-50%,-50%)"></i>
+        <div class="loupe" style="left:19%;top:6%"><img src="img/neg.jpg"></div></div></div>
+      <div class="pan rt">
+        <div><div class="hd"><span>Detection</span><span class="ok">auto</span></div><div class="kv"><span>Confidence</span><span>0.92</span><span>Edges found</span><span>4 of 4</span><span>Film base</span><span>.84 .52 .31</span><span>Keystone</span><span>0.4°</span></div></div>
+        <div><div class="hd"><span>Corners (px)</span><span>arrow keys nudge</span></div><table><thead><tr><th></th><th>X</th><th>Y</th></tr></thead><tbody><tr><th class="r">TL ●</th><td class="box">1186</td><td class="box">109</td></tr><tr><th>TR</th><td class="box">6232</td><td class="box">88</td></tr><tr><th>BR</th><td class="box">6248</td><td class="box">5069</td></tr><tr><th>BL</th><td class="box">1163</td><td class="box">5080</td></tr></tbody></table></div>
+        <div><div class="hd"><span>Orientation</span></div><div class="btns"><span class="btn">⟲ 90°</span><span class="btn">⟳ 90°</span><span class="btn">Flip ↔</span><span class="btn">Flip ↕</span></div>
+          <div class="sld" style="margin-top:.7em"><b>Inset</b><div class="trk"><i style="left:0;width:20%"></i><u style="left:20%"></u></div><span class="num">1.0%</span></div>
+          <div class="sld"><b>Straighten</b><div class="trk"><i style="left:50%;width:4%"></i><u style="left:54%"></u></div><span class="num">+0.4°</span></div></div>
+        <div><div class="hd"><span>Result</span></div><div class="kv"><span>Size</span><span>4980 × 4960 px</span><span>Aspect</span><span>1.00 · 6×6</span><span>Megapixels</span><span>24.7</span></div></div>
+        <span class="cta" style="margin-top:auto">Confirm · next frame ↵</span>
+      </div>
+    </div>
+    <div class="row" data-thumbs data-neg></div>
+    <div class="status"><span>Fit 21% · 7752 × 5178 px</span><span>Corner TL selected</span><span class="sp"></span><span>Tab next corner</span><span>arrows 1 px · ⇧ 10 px</span><span>↵ confirm</span></div>
+  </div></div>
+</section>
+
+<section style="--p:.5">
+  <h2>Export and Import</h2>
+  <p class="why">Export shows exactly what each preset writes, the output size of every frame, and the total before you start. Import shows time left, elapsed, speed, and every file's state.</p>
+  <div class="pair">
+    <div class="win"><div class="w demo">
+      <div class="top"><span class="lights"><i></i><i></i><i></i></span><span class="ttl">Slab</span><span class="tabs"><span><b>I</b>Frame</span><span><b>II</b>Color</span><span class="on"><b>III</b>Export</span></span></div>
+      <div class="bar"><span class="btn">Select all</span><span class="btn">None</span><span class="btn">Adjusted only</span><span class="sp"></span><span class="m d">8 of 11 selected</span></div>
+      <div class="grow" style="display:flex">
+        <div class="grid grow" data-export></div>
+        <div class="pan rt" style="width:39%">
+          <div><div class="hd"><span>Presets</span><span>+ new</span></div><ul class="pre"><li class="on"><span>Highest Quality</span><small>TIFF 16</small></li><li><span>Social Media</span><small>JPEG 2048</small></li><li><span>Full-Size JPEG</span><small>JPEG q95</small></li></ul></div>
+          <div><div class="hd"><span>Settings</span><span>modified ●</span></div><div class="kv"><span>Format</span><span>TIFF · 16-bit</span><span>Long edge</span><span>Full size</span><span>Profile</span><span>sRGB</span><span>Naming</span><span>{roll}-{frame}</span><span>Folder</span><span>…/Slab/Exports</span></div></div>
+          <div><div class="hd"><span>Output</span></div><div class="kv"><span>Files</span><span>8</span><span>Total size</span><span>≈ 1.18 GB</span><span>Free space</span><span>412 GB</span></div></div>
+          <div style="margin-top:auto"><div class="m" style="font-size:.8em;display:flex;justify-content:space-between;margin-bottom:.35em"><span>Writing <span data-n>6</span> of 12</span><span class="r"><span data-left>14</span> s left</span></div><div class="pb"><i></i></div></div>
+          <span class="cta">Export 8 frames</span>
+        </div>
+      </div>
+    </div></div>
+    <div class="win"><div class="w red demo">
+      <div class="top" style="background:transparent"><span class="lights"><i></i><i></i><i></i></span><span class="ttl">Developing</span><span class="sub">“YOSEMITE, JUNE” · KODAK GOLD 200</span><span class="pill" style="margin-left:auto">CANCEL</span></div>
+      <div class="imp grow">
+        <div><div class="ringwrap"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="46"/><circle class="fg" cx="50" cy="50" r="46" pathLength="100"/></svg><div class="cur"><img data-cur></div></div>
+          <div class="kv" style="margin-top:1em"><span>Elapsed</span><span data-el>0:07</span><span>Speed</span><span>1.1 s / frame</span><span>Copied</span><span>988 MB</span><span>Edges found</span><span><span data-n>6</span> auto · 0 review</span></div></div>
+        <div class="grow"><div class="big"><span data-left>14</span><small>SECONDS LEFT</small></div><div class="serif" style="font-size:1.5em;margin:.2em 0 .5em">Frame <span class="r" data-n>6</span> of 12</div><div class="files" data-files></div></div>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<section>
+  <h2>Library</h2>
+  <p class="why">The wall of prints stays, and each roll now carries its facts: stock, frame count, how far along it is, when it was shot and what it takes on disk. Search, sort, and a list view for people with a hundred rolls.</p>
+  <div class="win"><div class="w red" style="aspect-ratio:16/7.4">
+    <div class="top" style="background:transparent"><span class="lights"><i></i><i></i><i></i></span><span class="ttl">Rolls</span><span class="sub">4 ROLLS · 85 FRAMES · 2.3 GB</span><span class="sp" style="flex:1"></span><input class="fake" value="Search rolls, stocks, dates" readonly><span class="sg m" style="font-size:.85em"><span class="on">Wall</span><span>List</span></span><span class="pill">SORT: NEWEST</span><span class="pill">LOOSE FRAMES · 3</span><span class="cta" style="font-size:1.05em">Import scans</span></div>
+    <div class="wall grow">
+      <div class="fr sel"><div class="mat"><img src="img/p5.jpg"><div><img src="img/p4.jpg"><img src="img/p2.jpg"></div></div><p>Yosemite, June</p><div class="meta">KODAK GOLD 200 · 135 · 36 FRAMES<br>36 framed · 30 adjusted · 12 exported<br>Scanned 2026-11-29 · 988 MB</div><div class="pb" style="--p:.83"><i></i></div></div>
+      <div class="fr"><div class="mat"><img src="img/p3.jpg"><div><img src="img/p1.jpg"><img src="img/p6.jpg"></div></div><p>Slab</p><div class="meta">LOMOGRAPHY 92 · 120 · 11 FRAMES<br>9 framed · 2 need review · 0 exported<br>Scanned 2026-11-29 · 302 MB</div><div class="pb" style="--p:.3"><i></i></div></div>
+      <div class="fr"><div class="mat" style="filter:sepia(.4) hue-rotate(150deg) saturate(.8)"><img src="img/p6.jpg"><div><img src="img/p2.jpg"><img src="img/p4.jpg"></div></div><p>Garage finds</p><div class="meta">EXPIRED · 135 · 14 FRAMES<br>14 framed · 14 adjusted · 14 exported<br>Scanned 2026-11-12 · 391 MB</div><div class="pb" style="--p:1"><i></i></div></div>
+      <div class="fr"><div class="mat"><img src="img/p1.jpg"><div><img src="img/p3.jpg"><img src="img/p5.jpg"></div></div><p>First climbs</p><div class="meta">PORTRA 400 · 135 · 24 FRAMES<br>24 framed · 0 adjusted · 0 exported<br>Scanned 2026-10-30 · 655 MB</div><div class="pb" style="--p:.12"><i></i></div></div>
+    </div>
+  </div></div>
+</section>
+<div style="height:50px"></div>
+
+<script>
+const order = [1, 2, 3, 4, 5, 6, 2, 5, 1, 4, 6];
+document.querySelectorAll('[data-thumbs]').forEach(el => { const neg = 'neg' in el.dataset, sel = neg ? 0 : 2;
+  el.innerHTML = order.map((n, i) => `<div class="th ${i === sel ? 'on' : ''}"><img src="img/p${n}.jpg" ${neg ? 'style="filter:invert(1) sepia(.75) hue-rotate(165deg) saturate(1.5) brightness(.8)"' : ''}><span><em>${String(i + 1).padStart(2, '0')}</em><em>${neg ? (i === 4 || i === 9 ? '<b class="warn">review</b>' : '<b class="ok" style="font-weight:400">auto</b>') : (i < 5 ? '<b class="dot">● adj</b>' : '')}</em></span></div>`).join(''); });
+const S = [['Vividness', '+1.5', 50, 8, '+1.0 roll  +0.5 frame'], ['Brightness', '+4', 50, 4, '0 roll  +4 frame'], ['Temperature', '+6', 50, 3, '+6 roll  0 frame'], ['Tint', '−2', 49, 1, '0 roll  −2 frame']];
+document.querySelectorAll('[data-sliders]').forEach(el => el.innerHTML = S.map(([n, v, l, w, note]) => `<div class="sld"><b>${n}</b><div class="trk"><i style="left:${l}%;width:${w}%"></i><u style="left:${l + (n === 'Tint' ? 0 : w)}%"></u></div><span class="num">${v}</span><small>${note}</small></div>`).join(''));
+const conf = [.92, .95, .91, .88, .41, .93, .9, .94, .87, .38, .9];
+document.querySelectorAll('[data-frames]').forEach(el => el.innerHTML = conf.map((c, i) => `<li class="${i === 0 ? 'on' : ''}"><span class="m">${String(i + 1).padStart(2, '0')}</span><span>${c < .5 ? '<span class="warn">Needs review</span>' : 'Auto'}</span><span>${c.toFixed(2)}</span></li>`).join(''));
+document.querySelectorAll('[data-export]').forEach(el => el.innerHTML = order.slice(0, 8).map((n, i) => `<div class="ex ${i === 3 || i === 6 ? '' : 'sel'}"><img src="img/p${n}.jpg"><div><span>${i === 3 || i === 6 ? '☐' : '☑'} ${String(i + 1).padStart(2, '0')}</span><span>4980×4960</span></div><div><span>TIFF 16</span><span>148 MB</span></div></div>`).join(''));
+const TOTAL = 12, pics = [5, 4, 6, 1, 2, 3, 3, 1, 2, 6, 5, 4], st = ['Reading scan', 'Finding edges', 'Measuring color'];
+let n = 0;
+function tick() {
+  n = n >= TOTAL + 3 ? 0 : n + 1;
+  const done = Math.min(n, TOTAL), left = Math.max(0, Math.round((TOTAL - done) * 1.1));
+  document.querySelectorAll('.demo').forEach(d => {
+    d.style.setProperty('--p', done / TOTAL);
+    d.querySelectorAll('[data-n]').forEach(e => e.textContent = Math.max(done, 1));
+    d.querySelectorAll('[data-left]').forEach(e => e.textContent = left);
+    d.querySelectorAll('[data-el]').forEach(e => e.textContent = '0:' + String(Math.round(done * 1.1)).padStart(2, '0'));
+    d.querySelectorAll('[data-cur]').forEach(im => { im.src = `img/p${pics[Math.min(done, TOTAL - 1)]}.jpg`; im.classList.remove('go'); void im.offsetWidth; im.classList.add('go'); });
+    d.querySelectorAll('[data-files]').forEach(el => { const from = Math.max(0, Math.min(done - 3, TOTAL - 8)); let h = '';
+      for (let i = from; i < from + 8; i++) h += `<div class="${i < done ? '' : i < done + 2 ? 'now' : 'q'}"><span>_DSF${9291 + i}.RAF</span><span>${i < done ? '<span class="ok">done</span>' : i < done + 2 ? st[(n + i) % 3] : 'queued'}</span><span>${i < done ? (0.9 + (i * 7 % 5) / 10).toFixed(1) + ' s' : ''}</span></div>`;
+      el.innerHTML = h; });
+  });
+}
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>

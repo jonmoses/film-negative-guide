@@ -1,22 +1,36 @@
 import { useEffect } from "react";
-import { useStore } from "./store";
+import { useStore, type Screen } from "./store";
 import Library from "./screens/Library";
 import Import from "./screens/Import";
 import FrameStep from "./screens/FrameStep";
 import ColorStep from "./screens/ColorStep";
 import ExportStep from "./screens/ExportStep";
-import "./app.css";
 
-export default function App() {
-  const screen = useStore((s) => s.screen);
-  const loadSettings = useStore((s) => s.loadSettings);
-  useEffect(() => {
-    loadSettings();
-  }, [loadSettings]);
+const STEPS: Screen[] = ["frame", "color", "export"];
 
+function ScreenView({ screen }: { screen: Screen }) {
   if (screen === "library") return <Library />;
   if (screen === "import") return <Import />;
   if (screen === "frame") return <FrameStep />;
   if (screen === "color") return <ColorStep />;
   return <ExportStep />;
 }
+
+/** The app root: the current screen under `data-light` ("white" on Frame, Color and Export when the white light is on). */
+export function LightsOnApp() {
+  const screen = useStore((s) => s.screen);
+  const whiteLight = useStore((s) => s.whiteLight);
+  const loadSettings = useStore((s) => s.loadSettings);
+  useEffect(() => {
+    loadSettings();
+  }, [loadSettings]);
+
+  const light = whiteLight && STEPS.includes(screen) ? "white" : "safe";
+  return (
+    <div className="app-root" data-light={light}>
+      <ScreenView screen={screen} />
+    </div>
+  );
+}
+
+export default LightsOnApp;

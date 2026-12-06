@@ -1,33 +1,112 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockApi, resetMock } from "./mock";
-import type { Adjust } from "./types";
+import type { Adjust, Progress, Stage } from "./types";
+
+const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 
 describe("mockApi", () => {
-  beforeEach(() => resetMock());
+  beforeEach(() => {
+    resetMock();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
 
-  it("starts with one roll of three frames", async () => {
+  it("starts with three rolls of 36, 11 and 14 frames", async () => {
     const rolls = await mockApi.listRolls();
-    expect(rolls).toHaveLength(1);
-    expect(rolls[0].frame_count).toBe(3);
+    expect(rolls.map((r) => r.frame_count).sort((a, b) => a - b)).toEqual([11, 14, 36]);
+    expect(rolls.some((r) => r.needs_review === 2)).toBe(true);
+    expect(rolls.some((r) => r.pending === 3)).toBe(true);
+    const roll = await mockApi.getRoll(rolls[0].id);
+    expect(roll.frames[0].meta?.camera).toBeTruthy();
   });
 
-  it("imports loose frames with progress", async () => {
-    const cb = vi.fn();
-    const out = await mockApi.importFiles(["/a.raf", "/b.raf"], { kind: "loose" }, cb);
-    expect(cb).toHaveBeenCalledTimes(2);
-    expect(out.skipped).toEqual([]);
-    expect((await mockApi.getRoll("loose")).frames).toHaveLength(2);
+  it("imports with one progress event per stage per frame, in order", async () => {
+    const events: Progress[] = [];
+    const run = mockApi.importFiles(["/a.raf", "/b.raf", "/c.raf"], { kind: "loose" }, (p) => events.push(p));
+    await vi.runAllTimersAsync();
+    const out = await run;
+    expect(out.canceled).toBe(false);
+    expect(out.new_frame_ids).toHaveLength(3);
+    const order: Stage[] = ["copying", "reading", "edges", "color", "done"];
+    for (const name of ["a.raf", "b.raf", "c.raf"]) {
+      expect(events.filter((e) => e.file_name === name).map((e) => e.stage)).toEqual(order);
+    }
+    for (const e of events.filter((e) => e.stage === "copying")) {
+      expect(e.roll_id).toBe("");
+      expect(e.frame_id).toBeNull();
+    }
+    for (let i = 1; i < events.length; i++) expect(events[i].fraction).toBeGreaterThanOrEqual(events[i - 1].fraction);
+    const last = events[events.length - 1];
+    expect(last.done).toBe(last.total);
+    expect(last.job).toBe("import");
+    expect((await mockApi.getRoll("loose")).frames).toHaveLength(3);
+  });
+
+  it("cancels an import mid-run", async () => {
+    const events: Progress[] = [];
+    const run = mockApi.importFiles(["/a.raf", "/b.raf", "/c.raf"], { kind: "loose" }, (p) => events.push(p));
+    await vi.advanceTimersByTimeAsync(70);
+    expect(events.length).toBeGreaterThan(0);
+    await mockApi.cancelJob("import");
+    await vi.runAllTimersAsync();
+    const out = await run;
+    expect(out.canceled).toBe(true);
+    expect(events.filter((e) => e.stage === "done").length).toBeLessThan(3);
+  });
+
+  it("resumes pending frames", async () => {
+    const rolls = await mockApi.listRolls();
+    const pending = rolls.find((r) => r.pending === 3)!;
+    const events: Progress[] = [];
+    const run = mockApi.processPending(pending.id, (p) => events.push(p));
+    await vi.runAllTimersAsync();
+    expect((await run).canceled).toBe(false);
+    expect(events[events.length - 1].done).toBe(3);
+    expect((await mockApi.listRolls()).find((r) => r.id === pending.id)!.pending).toBe(0);
+  });
+
+  it("exports with progress and honors cancel", async () => {
+    const rolls = await mockApi.listRolls();
+    const roll = await mockApi.getRoll(rolls[0].id);
+    const preset = (await mockApi.getSettings()).export_presets[1];
+    const ids = roll.frames.slice(0, 4).map((f) => f.id);
+    const events: Progress[] = [];
+    const run = mockApi.exportFrames(roll.id, ids, preset, null, (p) => events.push(p));
+    await vi.advanceTimersByTimeAsync(30);
+    await mockApi.cancelJob("export");
+    await vi.runAllTimersAsync();
+    const out = await run;
+    expect(out.canceled).toBe(true);
+    expect(out.files.length).toBeLessThan(4);
+    expect(events.every((e) => e.job === "export")).toBe(true);
+  });
+
+  it("returns analysis with 256-bin histograms and clip shares", async () => {
+    const roll = await mockApi.getRoll((await mockApi.listRolls())[0].id);
+    const a = await mockApi.getAnalysis(roll.id, roll.frames[0].id);
+    expect(a.hist.every((h) => h.length === 256)).toBe(true);
+    expect(a.clip_low.some((v) => v > 0)).toBe(true);
+    expect(a.clip_high.some((v) => v > 0)).toBe(true);
+  });
+
+  it("renders views and thumbnails as JPEG blobs", async () => {
+    const roll = await mockApi.getRoll((await mockApi.listRolls())[0].id);
+    const f = roll.frames[0];
+    const view = await mockApi.renderView(roll.id, f.id, { source: "proxy", rect: [0, 0, 1, 1], out_width: 100, out_height: 100, mode: "positive", clipping: false });
+    expect(view.type).toBe("image/jpeg");
+    expect((await mockApi.getThumbnail(roll.id, f.id, "scan")).type).toBe("image/jpeg");
   });
 
   it("stores the roll adjust", async () => {
-    const a: Adjust = { vividness: 1.5, brightness: 10, temperature: -5, tint: 3 };
-    await mockApi.setRollAdjust("roll-1", a);
-    expect((await mockApi.getRoll("roll-1")).adjust).toEqual(a);
+    const id = (await mockApi.listRolls())[0].id;
+    const a: Adjust = { ...ZERO, vividness: 1.5, exposure: 0.5, brightness: 10, temperature: -5, tint: 3, black_trim: [0.01, 0, 0] };
+    await mockApi.setRollAdjust(id, a);
+    expect((await mockApi.getRoll(id)).adjust).toEqual(a);
   });
 
   it("rejects a preset named like a built-in", async () => {
     await expect(
-      mockApi.saveExportPreset({ name: "Social Media", builtin: false, format: "jpeg", bit_depth: 8, quality: 80, long_edge: null }),
+      mockApi.saveExportPreset({ name: "Social Media", builtin: false, format: "jpeg", bit_depth: 8, quality: 80, long_edge: null, naming: "{name}" }),
     ).rejects.toThrow("A built-in preset has that name");
   });
 });

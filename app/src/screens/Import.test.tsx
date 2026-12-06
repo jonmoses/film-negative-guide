@@ -74,3 +74,69 @@ describe("Import", () => {
     expect(useStore.getState().screen).toBe("import");
   });
 });
+
+describe("Import progress", () => {
+  async function start(paths = ["/x/a.RAF", "/x/b.RAF", "/x/c.RAF"]) {
+    vi.spyOn(mockApi, "pickImportPaths").mockResolvedValue(paths);
+    render(<Import />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose files…" }));
+    await screen.findByText(`${paths.length} items selected`);
+    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    fireEvent.click(importBtn());
+  }
+
+  it("disables Import until files and a roll name", async () => {
+    render(<Import />);
+    expect(importBtn()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    expect(importBtn()).toBeDisabled();
+    await chooseFiles();
+    expect(importBtn()).toBeEnabled();
+  });
+
+  it("raises the ring and shows the frame count", async () => {
+    await start();
+    const ring = await screen.findByRole("progressbar");
+    const first = Number(ring.getAttribute("aria-valuenow"));
+    expect(await screen.findByText("Frame 2 of 3")).toBeInTheDocument();
+    expect(Number(screen.getByRole("progressbar").getAttribute("aria-valuenow"))).toBeGreaterThan(first);
+    expect(screen.getByText("Developing")).toBeInTheDocument();
+    expect(screen.getByText("“Trip” ·")).toBeInTheDocument();
+  });
+
+  it("counts review edges", async () => {
+    const orig = mockApi.importFiles;
+    vi.spyOn(mockApi, "importFiles").mockImplementation((p, t, cb) =>
+      orig(p, t, (ev) => cb(ev.stage === "done" && ev.done === 1 ? { ...ev, status: "needs_review" } : ev)));
+    await start();
+    expect(await screen.findByText("0 auto · 1 review")).toBeInTheDocument();
+  });
+
+  it("cancels once and shows the canceled message", async () => {
+    const spy = vi.spyOn(mockApi, "cancelJob");
+    await start(["/x/a.RAF", "/x/b.RAF", "/x/c.RAF", "/x/d.RAF", "/x/e.RAF"]);
+    const btn = await screen.findByRole("button", { name: "CANCEL" });
+    fireEvent.click(btn);
+    fireEvent.click(screen.getByRole("button", { name: "Canceling…" }));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith("import");
+    expect(await screen.findByText(/^Import canceled\. \d+ scans are not processed yet\.$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+  });
+
+  it("shows the latest frame from the real roll and one row per file", async () => {
+    const thumb = vi.spyOn(mockApi, "getThumbnail");
+    await start();
+    expect(await screen.findByText("Frame 1 of 3")).toBeInTheDocument();
+    await waitFor(() => expect(thumb).toHaveBeenCalled());
+    expect(thumb.mock.calls.every(([rollId]) => rollId !== "")).toBe(true);
+    expect(screen.getAllByText("a.RAF")).toHaveLength(1);
+    expect(screen.getAllByText("b.RAF")).toHaveLength(1);
+  });
+
+  it("goes to frame with the new frames after a full import", async () => {
+    await start();
+    await waitFor(() => expect(useStore.getState().screen).toBe("frame"), { timeout: 5000 });
+    expect(useStore.getState().roll?.frames).toHaveLength(3);
+  });
+});

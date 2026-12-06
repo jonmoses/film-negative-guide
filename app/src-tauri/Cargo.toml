@@ -26,6 +26,8 @@ fng-library = { path = "../../crates/fng-library" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rayon = "1"
+chrono = "0.4"
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

@@ -12,9 +12,19 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 - Exports never overwrite: an existing name gets `-2`, `-3`, and so on before the extension.
 
 ## Engine
-- Ranges: vividness -10.0 to 10.0 (step 0.1); brightness, temperature and tint -100 to 100 (step 1). A frame's effective adjust is `roll.adjust.combined(&frame.adjust)`.
+- Ranges: vividness -10.0 to 10.0 (step 0.1); exposure -3.00 to 3.00 stops (step 0.05); brightness, temperature and tint -100 to 100 (step 1); black and white point trims -0.2 to 0.2 (step 0.001); straighten -10.0 to 10.0 degrees; inset 0 to 5 percent. A frame's effective adjust is `roll.adjust.combined(&frame.adjust)`.
 - Corners are stored normalized 0..1 in scan coordinates, order TL, TR, BR, BL, before rotation and flip.
 - Analysis always runs on the proxy frame, and the same `Analysis` drives both preview and export.
+- Only one LibRaw call runs at a time (RAW_GATE); import decodes at half size, full size is for export and 100% views.
+
+## Jobs
+- One import (or resume) and one export run at a time; a second start is refused.
+- A cancel never interrupts a frame in progress; frames not started stay pending (`width == 0`) or unwritten.
+- A new field in `roll.json` or `config.json` carries a serde default, so older files load.
+
+## Interface
+- docs/design/lights-on-pro.html is the visual reference.
+- The stage behind a photo is neutral gray; red glow only in Library and Import.
 
 ## Git
 - No commit message carries a Co-Authored-By or Claude-Session trailer.

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fng_engine::analyze::Analysis;
@@ -10,6 +11,16 @@ use fng_library::{Library, Settings};
 
 /// The cache holds at most this many frames; it is cleared when full.
 pub const CACHE_LIMIT: usize = 64;
+
+/// The thumbnail cache is cleared when it reaches this many entries.
+pub const THUMB_LIMIT: usize = 512;
+
+/// A frame extracted from the Full decode with `geometry`, kept for `source: "full"` views.
+pub struct FullFrame {
+    pub frame_id: String,
+    pub geometry: Geometry,
+    pub frame: Arc<Image16>,
+}
 
 /// A proxy frame extracted with `geometry`, and its analysis.
 pub struct CachedFrame {
@@ -30,6 +41,35 @@ pub struct AppState {
     /// lose an update.
     pub rolls: Mutex<()>,
     pub frames: Mutex<HashMap<String, CachedFrame>>,
+    /// The last frame extracted from a Full decode; one at a time.
+    pub full: Mutex<Option<FullFrame>>,
+    /// Thumbnail JPEGs by frame id, kind and a hash of what they depend on.
+    pub thumbs: Mutex<HashMap<String, Arc<Vec<u8>>>>,
+    /// Set by `cancel_job("import")`; the import and resume pipelines clear it when they start.
+    pub cancel_import: AtomicBool,
+    /// Set by `cancel_job("export")`; the export pipeline clears it when it starts.
+    pub cancel_export: AtomicBool,
+    /// Held while an import or a resume of pending frames runs; a second one is refused.
+    pub import_running: AtomicBool,
+    /// Held while an export runs; a second one is refused.
+    pub export_running: AtomicBool,
+    /// Held across the check, decode and store of a Full frame, so concurrent requests share one decode.
+    pub full_decode: Mutex<()>,
+}
+
+/// Holds a job's running flag and releases it when dropped.
+pub struct RunGuard<'a>(&'a AtomicBool);
+
+impl Drop for RunGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Takes `flag`, or fails with `busy` when the job is already running.
+pub(crate) fn start_job<'a>(flag: &'a AtomicBool, busy: &str) -> Result<RunGuard<'a>, String> {
+    flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| busy.to_string())?;
+    Ok(RunGuard(flag))
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -62,6 +102,13 @@ impl AppState {
             library_problem: Mutex::new(problem),
             rolls: Mutex::new(()),
             frames: Mutex::new(HashMap::new()),
+            full: Mutex::new(None),
+            thumbs: Mutex::new(HashMap::new()),
+            cancel_import: AtomicBool::new(false),
+            cancel_export: AtomicBool::new(false),
+            import_running: AtomicBool::new(false),
+            export_running: AtomicBool::new(false),
+            full_decode: Mutex::new(()),
         })
     }
 
@@ -73,6 +120,17 @@ impl AppState {
     pub fn tuning(&self) -> Tuning {
         lock(&self.settings).tuning.clone()
     }
+}
+
+/// Asks the running `job` ("import" or "export") to start no further frames.
+pub fn cancel_job(state: &AppState, job: &str) -> Result<(), String> {
+    let flag = match job {
+        "import" => &state.cancel_import,
+        "export" => &state.cancel_export,
+        _ => return Err(format!("unknown job: {job}")),
+    };
+    flag.store(true, Ordering::SeqCst);
+    Ok(())
 }
 
 fn save(state: &AppState, settings: &Settings) -> Result<(), String> {
@@ -109,6 +167,8 @@ pub fn set_library_root(state: &AppState, path: PathBuf) -> Result<Settings, Str
     *lock(&state.library) = library;
     *lock(&state.library_problem) = None;
     lock(&state.frames).clear();
+    *lock(&state.full) = None;
+    lock(&state.thumbs).clear();
     Ok(get_settings(state))
 }
 

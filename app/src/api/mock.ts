@@ -1,13 +1,15 @@
 import type {
-  Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportTarget, Roll, RollSummary, Settings, Tuning,
+  Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollSummary,
+  ScanMeta, Settings, Stage, Tuning,
 } from "./types";
 
 const LIBRARY_ROOT = "/Users/test/Pictures/Film Negative Guide";
+const TICK_MS = 20;
 
 const BUILTIN_PRESETS: ExportPreset[] = [
-  { name: "Highest Quality", builtin: true, format: "tiff", bit_depth: 16, quality: 100, long_edge: null },
-  { name: "Social Media", builtin: true, format: "jpeg", bit_depth: 8, quality: 85, long_edge: 2048 },
-  { name: "Full-Size JPEG", builtin: true, format: "jpeg", bit_depth: 8, quality: 95, long_edge: null },
+  { name: "Highest Quality", builtin: true, format: "tiff", bit_depth: 16, quality: 100, long_edge: null, naming: "{name}" },
+  { name: "Social Media", builtin: true, format: "jpeg", bit_depth: 8, quality: 85, long_edge: 2048, naming: "{name}" },
+  { name: "Full-Size JPEG", builtin: true, format: "jpeg", bit_depth: 8, quality: 95, long_edge: null, naming: "{name}" },
 ];
 
 // A valid 1x1 JPEG.
@@ -18,7 +20,13 @@ const ONE_PIXEL_JPEG = Uint8Array.from(
   (c) => c.charCodeAt(0),
 );
 
-const zeroAdjust = (): Adjust => ({ vividness: 0, brightness: 0, temperature: 0, tint: 0 });
+// Fujifilm X-T5 scans: the full decode's dimensions.
+const SCAN_WIDTH = 7728;
+const SCAN_HEIGHT = 5152;
+
+const zeroAdjust = (): Adjust => ({
+  vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0],
+});
 
 const defaultGeometry = (): Geometry => ({
   corners: [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],
@@ -27,11 +35,44 @@ const defaultGeometry = (): Geometry => ({
   flip_h: false,
   status: "auto",
   confidence: 0.9,
+  straighten: 0,
+  flip_v: false,
 });
 
-const makeFrame = (id: Id, file_name: string): Frame => ({
-  id, file_name, width: 3000, height: 2000, geometry: defaultGeometry(), adjust: zeroAdjust(),
+const pendingGeometry = (): Geometry => ({
+  corners: [[0, 0], [1, 0], [1, 1], [0, 1]],
+  inset: 0.01,
+  rotation: 0,
+  flip_h: false,
+  status: "needs_review",
+  confidence: 0,
+  straighten: 0,
+  flip_v: false,
 });
+
+/** Camera details for the n-th scan of a session that started at `start`. */
+const scanMeta = (start: string, n: number): ScanMeta => ({
+  camera: "FUJIFILM X-T5",
+  lens: "XF80mmF2.8 R LM OIS WR Macro",
+  iso: 125,
+  shutter_s: 1 / 125,
+  aperture: 8,
+  focal_mm: 80,
+  taken_at: new Date(Date.parse(start) + n * 41_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+  file_bytes: 54_300_000 + ((n * 7919) % 2_400_000),
+});
+
+const fileNameOf = (n: number) => `_DSF${String(n).padStart(4, "0")}.RAF`;
+
+const makeFrame = (id: Id, file_name: string, meta: ScanMeta | null = null): Frame => ({
+  id, file_name, width: SCAN_WIDTH, height: SCAN_HEIGHT, geometry: defaultGeometry(), adjust: zeroAdjust(), meta, exported_at: null,
+});
+
+const pendingFrame = (id: Id, file_name: string): Frame => ({
+  id, file_name, width: 0, height: 0, geometry: pendingGeometry(), adjust: zeroAdjust(), meta: null, exported_at: null,
+});
+
+type Job = "import" | "export";
 
 interface MockState {
   rolls: Roll[];
@@ -40,29 +81,50 @@ interface MockState {
   userPresets: ExportPreset[];
   nextRoll: number;
   nextFrame: number;
+  cancel: Record<Job, boolean>;
 }
 
 let state: MockState;
+/** Bumped by resetMock so that jobs started before a reset stop quietly. */
+let generation = 0;
+
+function makeRoll(
+  id: Id, name: string, film_stock: string, created_at: string, firstFrame: number, count: number, sessionStart: string,
+): Roll {
+  const frames = Array.from({ length: count }, (_, i) => makeFrame(`f${firstFrame + i}`, fileNameOf(i + 1), scanMeta(sessionStart, i)));
+  return { id, kind: "roll", name, film_stock, created_at, adjust: zeroAdjust(), frames };
+}
 
 export function resetMock(): void {
-  const created = "2026-12-05T12:00:00Z";
-  const frames = [1, 2, 3].map((n) => makeFrame(`f${n}`, `_DSF000${n}.RAF`));
-  frames[2].geometry.status = "needs_review";
+  generation++;
+  // Oldest first: listRolls shows the newest roll first.
+  const portra = makeRoll("roll-2", "Lisbon", "Kodak Portra 400", "2026-11-20T09:14:00Z", 12, 36, "2026-11-20T09:00:00Z");
+  portra.frames.slice(0, 5).forEach((f, i) => (f.adjust = { ...zeroAdjust(), exposure: 0.25 * (i + 1), temperature: 6 }));
+  portra.frames.slice(0, 12).forEach((f) => (f.exported_at = "2026-11-21T18:40:00Z"));
+  const hp5 = makeRoll("roll-3", "Harbor Walk", "Ilford HP5 Plus", "2026-12-01T16:30:00Z", 48, 14, "2026-12-01T16:20:00Z");
+  for (const i of [11, 12, 13]) hp5.frames[i] = pendingFrame(hp5.frames[i].id, hp5.frames[i].file_name);
+  const gold = makeRoll("roll-1", "Gold 200 Test", "Kodak Gold 200", "2026-12-05T12:00:00Z", 1, 11, "2026-12-05T11:40:00Z");
+  gold.frames[2].geometry.status = "needs_review";
+  gold.frames[7].geometry.status = "needs_review";
   state = {
     rolls: [
-      { id: "roll-1", kind: "roll", name: "Gold 200 Test", film_stock: "Kodak Gold 200", created_at: created, adjust: zeroAdjust(), frames },
-      { id: "loose", kind: "loose", name: "Loose Frames", film_stock: "", created_at: created, adjust: zeroAdjust(), frames: [] },
+      portra,
+      hp5,
+      gold,
+      { id: "loose", kind: "loose", name: "Loose Frames", film_stock: "", created_at: "2026-12-05T12:00:00Z", adjust: zeroAdjust(), frames: [] },
     ],
     tuning: { clip_rule: "offset", edge_percentile: 0.1 },
     libraryRoot: LIBRARY_ROOT,
     userPresets: [],
-    nextRoll: 2,
-    nextFrame: 4,
+    nextRoll: 4,
+    nextFrame: 62,
+    cancel: { import: false, export: false },
   };
 }
 resetMock();
 
 const clone = <T>(v: T): T => structuredClone(v);
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, TICK_MS));
 
 function findRoll(rollId: Id): Roll {
   const roll = state.rolls.find((r) => r.id === rollId);
@@ -76,9 +138,22 @@ function findFrame(rollId: Id, frameId: Id): Frame {
   return frame;
 }
 
-const summary = (r: Roll): RollSummary => ({
-  id: r.id, kind: r.kind, name: r.name, film_stock: r.film_stock, frame_count: r.frames.length, created_at: r.created_at,
-});
+const isPending = (f: Frame) => f.width === 0;
+const isAdjusted = (a: Adjust) => JSON.stringify(a) !== JSON.stringify(zeroAdjust());
+
+const summary = (r: Roll): RollSummary => {
+  const taken = r.frames.map((f) => f.meta?.taken_at).filter((t): t is string => !!t).sort();
+  return {
+    id: r.id, kind: r.kind, name: r.name, film_stock: r.film_stock, frame_count: r.frames.length, created_at: r.created_at,
+    needs_review: r.frames.filter((f) => !isPending(f) && f.geometry.status === "needs_review").length,
+    pending: r.frames.filter(isPending).length,
+    adjusted: r.frames.filter((f) => isAdjusted(f.adjust)).length,
+    exported: r.frames.filter((f) => f.exported_at !== null).length,
+    disk_bytes: r.frames.reduce((sum, f) => sum + (f.meta?.file_bytes ?? 0), 0),
+    cover_frame_ids: r.frames.filter((f) => !isPending(f)).slice(0, 3).map((f) => f.id),
+    scanned_at: taken[0] ?? r.created_at,
+  };
+};
 
 const settings = (): Settings => ({
   library_root: state.libraryRoot,
@@ -89,6 +164,67 @@ const settings = (): Settings => ({
 const jpeg = () => new Blob([ONE_PIXEL_JPEG], { type: "image/jpeg" });
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const stem = (name: string) => name.replace(/\.[^.]*$/, "");
+
+/** Progress bookkeeping for one job: fraction, elapsed time and the time-remaining estimate. */
+function tracker(job: Job, rollId: Id, total: number) {
+  const started = Date.now();
+  let last = 0;
+  return (frame: Frame, stage: Stage, done: number, fraction: number, frameMs: number | null = null): Progress => {
+    const elapsed_ms = Date.now() - started;
+    last = Math.max(last, fraction);
+    const eta_ms = last >= 0.05 && elapsed_ms >= 1000 ? Math.round((elapsed_ms * (1 - last)) / last) : null;
+    return {
+      job, roll_id: rollId, frame_id: frame.id, file_name: frame.file_name, stage,
+      status: stage === "done" ? frame.geometry.status : null,
+      done, total, fraction: last, elapsed_ms, eta_ms, frame_ms: frameMs,
+    };
+  };
+}
+
+/** Fills in what processing a frame finds: dimensions, edges and scan details. */
+function finishFrame(frame: Frame, n: number): void {
+  frame.width = SCAN_WIDTH;
+  frame.height = SCAN_HEIGHT;
+  frame.geometry = defaultGeometry();
+  frame.meta = scanMeta(new Date().toISOString(), n);
+}
+
+/** Runs reading, edges and color for each frame, one stage per tick, until done or canceled. */
+async function processFrames(
+  frames: Frame[], onProgress: (p: Progress) => void, emit: ReturnType<typeof tracker>,
+  fraction: (done: number) => number,
+): Promise<{ done: Id[]; canceled: boolean }> {
+  const gen = generation;
+  const done: Id[] = [];
+  for (const [i, frame] of frames.entries()) {
+    if (state.cancel.import || gen !== generation) return { done, canceled: true };
+    const t0 = Date.now();
+    for (const stage of ["reading", "edges", "color"] as const) {
+      await tick();
+      if (gen !== generation) return { done, canceled: true };
+      onProgress(emit(frame, stage, done.length, fraction(done.length)));
+    }
+    await tick();
+    if (gen !== generation) return { done, canceled: true };
+    finishFrame(frame, i);
+    done.push(frame.id);
+    onProgress(emit(frame, "done", done.length, fraction(done.length), Date.now() - t0));
+  }
+  return { done, canceled: false };
+}
+
+function frameSize(frame: Frame, geometry: Geometry): [number, number] {
+  const xs = geometry.corners.map((c) => c[0]);
+  const ys = geometry.corners.map((c) => c[1]);
+  const keep = 1 - 2 * geometry.inset;
+  const w = Math.max(1, Math.round((Math.max(...xs) - Math.min(...xs)) * frame.width * keep));
+  const h = Math.max(1, Math.round((Math.max(...ys) - Math.min(...ys)) * frame.height * keep));
+  return geometry.rotation === 90 || geometry.rotation === 270 ? [h, w] : [w, h];
+}
+
+function histogram(center: number, spread: number): number[] {
+  return Array.from({ length: 256 }, (_, i) => Math.round(4000 * Math.exp(-(((i - center) / spread) ** 2)) + 3));
+}
 
 export const mockApi: Api = {
   async listRolls() {
@@ -112,7 +248,9 @@ export const mockApi: Api = {
     return null;
   },
   async revealPath() {},
-  async importFiles(paths, target: ImportTarget, onProgress) {
+  async importFiles(paths, target: ImportTarget, onProgress): Promise<ImportOutcome> {
+    const gen = generation;
+    state.cancel.import = false;
     let roll: Roll;
     if (target.kind === "loose") {
       roll = findRoll("loose");
@@ -123,14 +261,35 @@ export const mockApi: Api = {
       };
       state.rolls.push(roll);
     }
-    const newIds: Id[] = [];
-    paths.forEach((p, i) => {
-      const frame = makeFrame(`f${state.nextFrame++}`, baseName(p));
+    const total = paths.length;
+    const emit = tracker("import", roll.id, total);
+    const added: Frame[] = [];
+    let copied = 0;
+    const fraction = (processed: number) => (0.15 * copied + 0.85 * processed) / total;
+    for (const p of paths) {
+      await tick();
+      if (gen !== generation) break;
+      const frame = pendingFrame(`f${state.nextFrame++}`, baseName(p));
       roll.frames.push(frame);
-      newIds.push(frame.id);
-      onProgress({ done: i + 1, total: paths.length, file_name: frame.file_name });
-    });
-    return { roll: clone(roll), new_frame_ids: newIds, skipped: [] };
+      added.push(frame);
+      copied++;
+      // Like the backend: the roll id and frame id are not known until the copy ends.
+      onProgress({ ...emit(frame, "copying", 0, fraction(0)), roll_id: "", frame_id: null });
+    }
+    const { canceled } = await processFrames(added, onProgress, emit, fraction);
+    return { roll: clone(roll), new_frame_ids: added.map((f) => f.id), skipped: [], canceled };
+  },
+  async processPending(rollId, onProgress) {
+    state.cancel.import = false;
+    const roll = findRoll(rollId);
+    const pending = roll.frames.filter(isPending);
+    const total = pending.length;
+    const emit = tracker("import", roll.id, total);
+    const { done, canceled } = await processFrames(pending, onProgress, emit, (n) => (total === 0 ? 1 : n / total));
+    return { roll: clone(roll), new_frame_ids: done, skipped: [], canceled };
+  },
+  async cancelJob(job) {
+    state.cancel[job] = true;
   },
   async getScanPreview(rollId, frameId) {
     findFrame(rollId, frameId);
@@ -160,12 +319,37 @@ export const mockApi: Api = {
     findFrame(rollId, frameId);
     return jpeg();
   },
+  async renderView(rollId, frameId) {
+    findFrame(rollId, frameId);
+    return jpeg();
+  },
+  async probePixel(rollId, frameId, x, y) {
+    const frame = findFrame(rollId, frameId);
+    const [w, h] = frameSize(frame, frame.geometry);
+    const n = Math.min(1, Math.max(0, 0.35 + 0.3 * x - 0.1 * y));
+    return {
+      x: Math.round(x * (w - 1)),
+      y: Math.round(y * (h - 1)),
+      negative: [n * 0.95, n * 0.7, n * 0.45],
+      positive: [Math.round(255 * (1 - n)), Math.round(255 * (1 - n * 0.9)), Math.round(255 * (1 - n * 0.8))],
+    };
+  },
+  async getThumbnail(rollId, frameId) {
+    findFrame(rollId, frameId);
+    return jpeg();
+  },
+  async getFrameSize(rollId, frameId, geometry) {
+    return frameSize(findFrame(rollId, frameId), geometry);
+  },
   async getAnalysis(rollId, frameId): Promise<AnalysisView> {
     findFrame(rollId, frameId);
-    const bins = () => new Array<number>(256).fill(1);
     const lo = [0.2, 0.25, 0.3];
     const hi = [0.9, 0.75, 0.7];
-    return { hist: [bins(), bins(), bins()], lo, hi, black: [...lo], white: [...hi] };
+    return {
+      hist: [histogram(170, 40), histogram(130, 36), histogram(100, 32)],
+      lo, hi, black: [...lo], white: [...hi], auto_black: [...lo], auto_white: [...hi],
+      clip_low: [0.4, 0.2, 0.1], clip_high: [0.3, 1.1, 2.6],
+    };
   },
   async getSettings() {
     return settings();
@@ -192,17 +376,48 @@ export const mockApi: Api = {
     state.userPresets = state.userPresets.filter((p) => p.name !== name);
     return settings();
   },
-  async exportFrames(rollId, frameIds, preset, destDir, onProgress) {
-    const roll = findRoll(rollId);
-    const ext = preset.format === "tiff" ? "tif" : "jpg";
-    const files: string[] = [];
-    frameIds.forEach((id, i) => {
+  async estimateExport(rollId, frameIds, preset) {
+    const frames = frameIds.map((id) => {
       const frame = findFrame(rollId, id);
-      const name = `${stem(frame.file_name)}.${ext}`;
-      files.push(name);
-      onProgress({ done: i + 1, total: frameIds.length, file_name: name });
+      let [width, height] = frameSize(frame, frame.geometry);
+      const long = Math.max(width, height);
+      if (preset.long_edge !== null && long > preset.long_edge) {
+        const k = preset.long_edge / long;
+        width = Math.max(1, Math.round(width * k));
+        height = Math.max(1, Math.round(height * k));
+      }
+      const pixels = width * height;
+      const bytes = preset.format === "tiff" ? pixels * 3 * (preset.bit_depth / 8) : Math.round(pixels * 3 * 0.12 * (preset.quality / 100));
+      return { frame_id: id, width, height, bytes };
     });
+    return { files: frames.length, bytes: frames.reduce((s, f) => s + f.bytes, 0), free_bytes: 412_000_000_000, frames };
+  },
+  async exportFrames(rollId, frameIds, preset, destDir, onProgress) {
+    const gen = generation;
+    state.cancel.export = false;
+    const roll = findRoll(rollId);
+    const frames = frameIds.map((id) => findFrame(rollId, id));
+    const ext = preset.format === "tiff" ? "tif" : "jpg";
+    const total = frames.length;
+    const emit = tracker("export", rollId, total);
+    const files: string[] = [];
+    let canceled = false;
+    for (const frame of frames) {
+      if (state.cancel.export || gen !== generation) {
+        canceled = true;
+        break;
+      }
+      const t0 = Date.now();
+      for (const stage of ["reading", "color", "writing"] as const) {
+        await tick();
+        onProgress(emit(frame, stage, files.length, files.length / total));
+      }
+      await tick();
+      files.push(`${stem(frame.file_name)}.${ext}`);
+      frame.exported_at = new Date().toISOString();
+      onProgress(emit(frame, "done", files.length, files.length / total, Date.now() - t0));
+    }
     const dest_dir = destDir ?? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}`;
-    return { dest_dir, files };
+    return { dest_dir, files, canceled };
   },
 };

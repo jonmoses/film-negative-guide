@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use fng_engine::analyze::analyze;
 use fng_engine::convert::convert;
-use fng_engine::decode::{decode_file, is_supported, make_proxy};
+use fng_engine::decode::{decode_file_sized, is_supported, make_proxy, RawSize};
 use fng_engine::export::{resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::{detect_frame, Detection};
 use fng_engine::warp::{extract_frame, Interp};
@@ -61,10 +61,21 @@ enum Command {
     },
 }
 
-fn process(input: &Path, vividness: f32, rule: ClipRule) -> Result<(Image16, Detection, Image16), EngineError> {
-    let scan = decode_file(input)?;
+/// The scan's proxy, its detection and, with `full_output`, the positive at full size.
+/// Detection and analysis use a Half decode; Full is decoded only for the written positive.
+fn process(
+    input: &Path,
+    vividness: f32,
+    rule: ClipRule,
+    full_output: bool,
+) -> Result<(Image16, Detection, Option<Image16>), EngineError> {
+    let scan = decode_file_sized(input, RawSize::Half)?;
     let proxy = make_proxy(&scan, 1600);
+    drop(scan);
     let det = detect_frame(&proxy);
+    if !full_output {
+        return Ok((proxy, det, None));
+    }
     let geom = Geometry {
         corners: det.corners,
         inset: 0.01,
@@ -72,13 +83,17 @@ fn process(input: &Path, vividness: f32, rule: ClipRule) -> Result<(Image16, Det
         flip_h: false,
         status: det.status,
         confidence: det.confidence,
+        straighten: 0.0,
+        flip_v: false,
     };
-    let frame = extract_frame(&proxy, &geom, Interp::Bilinear, None);
-    let analysis = analyze(&frame, 0.1);
+    let analysis = analyze(&extract_frame(&proxy, &geom, Interp::Bilinear, None), 0.1);
     let adjust = Adjust { vividness, ..Adjust::default() };
     let tuning = Tuning { clip_rule: rule, ..Tuning::default() };
+    let full = decode_file_sized(input, RawSize::Full)?;
+    let frame = extract_frame(&full, &geom, Interp::Bicubic, None);
+    drop(full);
     let positive = convert(&frame, &analysis, &adjust, &tuning);
-    Ok((proxy, det, positive))
+    Ok((proxy, det, Some(positive)))
 }
 
 fn status_word(s: FrameStatus) -> &'static str {
@@ -165,12 +180,13 @@ fn contact_sheet(frames: &[Image16]) -> Image16 {
 fn run(cli: Cli) -> Result<(), String> {
     match cli.command {
         Command::Detect { input, output } => {
-            let (proxy, det, _) = process(&input, 0.0, ClipRule::Offset).map_err(|e| e.to_string())?;
+            let (proxy, det, _) = process(&input, 0.0, ClipRule::Offset, false).map_err(|e| e.to_string())?;
             write_jpeg(&overlay(&proxy, &det), &output).map_err(|e| e.to_string())?;
             report(&input, &det);
         }
         Command::Convert { input, output, vividness, rule } => {
-            let (_, _, positive) = process(&input, vividness, rule.into()).map_err(|e| e.to_string())?;
+            let (_, _, positive) = process(&input, vividness, rule.into(), true).map_err(|e| e.to_string())?;
+            let positive = positive.ok_or("no positive")?;
             write_jpeg(&positive, &output).map_err(|e| e.to_string())?;
         }
         Command::Batch { input_dir, output_dir, vividness, rule } => {
@@ -181,11 +197,12 @@ fn run(cli: Cli) -> Result<(), String> {
             let (mut auto, mut review) = (0, 0);
             let mut positives = Vec::new();
             for input in &files {
-                let result = process(input, vividness, rule.into()).and_then(|(proxy, det, positive)| {
+                let result = process(input, vividness, rule.into(), true).and_then(|(proxy, det, positive)| {
+                    let positive = positive.expect("full output requested");
                     let stem = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                     write_jpeg(&overlay(&proxy, &det), &output_dir.join(format!("{stem}.detect.jpg")))?;
                     write_jpeg(&positive, &output_dir.join(format!("{stem}.jpg")))?;
-                    Ok((det, positive))
+                    Ok((det, resize_long_edge(&positive, 400)))
                 });
                 match result {
                     Ok((det, positive)) => {

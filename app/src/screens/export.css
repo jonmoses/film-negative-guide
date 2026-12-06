@@ -1,0 +1,37 @@
+/* Export step. Values follow the Export section of docs/design/lights-on-pro.html. */
+.xs { display: flex; flex-direction: column; height: 100vh; min-height: 0; background: var(--bg); color: var(--ink); }
+.xs .pill { font: 400 10.5px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: #c98b7e; background: none; border: 1px solid var(--edge); padding: 5px 12px; border-radius: 20px; cursor: pointer; }
+.xs .warn { color: var(--warn); }
+.xs-body { flex: 1; min-height: 0; display: flex; }
+.xs-body .pan { width: 39%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+
+/* Grid. The stage is neutral gray: no red glow or red fill. */
+.xs-grid { flex: 1; min-width: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 13px; padding: 14px 18px; align-content: start; background: radial-gradient(ellipse at center, var(--stage-a) 0, var(--stage-b) 75%); }
+.ex { background: var(--pan); border: 1px solid var(--line); border-radius: 5px; padding: 6px; font: 400 12px var(--font-mono); color: var(--dim); }
+.ex .thm { width: 100%; aspect-ratio: 1.25; object-fit: cover; display: block; margin-bottom: 5px; }
+.ex.sel { border-color: var(--red); color: #ffd9cc; }
+.ex.pending { opacity: .5; }
+.ex > div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ex label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ex input[type="checkbox"] { accent-color: var(--red); margin: 0; }
+
+/* Panel */
+.pre { list-style: none; margin: 0; padding: 0; }
+.pre li { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; border-radius: 4px; font-size: 14px; }
+.pre li.on { background: #2a100b; box-shadow: inset 2.5px 0 0 var(--red); }
+.pre label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.pre input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.pre small { font-family: var(--font-mono); color: var(--dim); }
+.xs-link { all: unset; cursor: pointer; color: var(--dim); font: 400 11px var(--font-mono); }
+.xs-link:hover { color: var(--ink); }
+.xs-link:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+.xs-save { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; }
+.xs-form { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; font-size: 13px; }
+.xs-form > label, .xs-form > span:nth-child(odd) { color: var(--dim); }
+.xs-form select, .xs-form input { font: 400 12px var(--font-mono); background: var(--well, #0b0505); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; min-width: 0; }
+.xs-form small { display: block; margin-top: 2px; font-size: 10.5px; }
+.xs-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.xs-folder .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.xs-run { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.xs-prog { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); }
+.xs-done { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }

@@ -1,0 +1,25 @@
+:root {
+  --red: #ff4a2a;
+  --ink: #f1ddd3;
+  --dim: #b3776a;
+  --deep: #7d4a40;
+  --line: #3a1710;
+  --paper: #f4ecdf;
+  --bg: #0d0706;
+  --pan: #120908;
+  --well: #060303;
+  --stage-a: #262626;
+  --stage-b: #141414;
+  --ok: #5fd67a;
+  --warn: #ffc24a;
+  --ch-r: #ff6a6a;
+  --ch-g: #5fd67a;
+  --ch-b: #6aa2ff;
+
+  --edge: #4a1d15;
+  --hi: #ffd9cc;
+  --sel: #2a100b;
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}

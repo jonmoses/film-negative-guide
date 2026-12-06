@@ -51,4 +51,16 @@ export const tauriApi: Api = {
   deleteExportPreset: (name) => invoke("delete_export_preset", { name }),
   exportFrames: (rollId, frameIds, preset, destDir, onProgress) =>
     withProgress("export-progress", onProgress, () => invoke("export_frames", { rollId, frameIds, preset, destDir })),
+  async renderView(rollId, frameId, view, override) {
+    return new Blob([await invoke<ArrayBuffer>("render_view", { rollId, frameId, view, override })], { type: "image/jpeg" });
+  },
+  probePixel: (rollId, frameId, x, y, override) => invoke("probe_pixel", { rollId, frameId, x, y, override }),
+  async getThumbnail(rollId, frameId, kind) {
+    return new Blob([await invoke<ArrayBuffer>("get_thumbnail", { rollId, frameId, kind })], { type: "image/jpeg" });
+  },
+  getFrameSize: (rollId, frameId, geometry) => invoke("get_frame_size", { rollId, frameId, geometry }),
+  processPending: (rollId, onProgress) =>
+    withProgress("import-progress", onProgress, () => invoke("process_pending", { rollId })),
+  cancelJob: (job) => invoke("cancel_job", { job }),
+  estimateExport: (rollId, frameIds, preset) => invoke("estimate_export", { rollId, frameIds, preset }),
 };

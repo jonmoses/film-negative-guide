@@ -1,312 +1,577 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import type { Adjust, AdjustOverride, AnalysisView, Frame, Id, Roll } from "../api";
+import type { Adjust, AdjustOverride, AnalysisView, Frame, Id, Roll, Triple } from "../api";
 import { useStore } from "../store";
-import Stepper from "../components/Stepper";
-import Filmstrip from "../components/Filmstrip";
-import Slider from "../components/Slider";
-import Histogram from "../components/Histogram";
-import TuningPanel from "../components/TuningPanel";
+import {
+  Filmstrip, Histogram, KeyValue, Panel, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton, Toolbar, TopBar,
+  type HistogramMode,
+} from "../ui";
+import { formatBytes, formatShutter } from "../lib/format";
 import { latestOnly } from "../lib/latest";
+import { shortcutKey } from "../lib/shortcuts";
+import Viewer, { type ViewMode, type Zoom } from "./color/Viewer";
+import { CHANNELS, PointsTable, type Point } from "./color/PointsTable";
+import TuningPanel from "./color/TuningPanel";
+import "./color/color.css";
 
 type Scope = "roll" | "frame";
-interface Draft { scope: Scope; adjust: Adjust }
+type ZoomKey = "fit" | "0.5" | "1" | "2";
+type SliderKey = "exposure" | "vividness" | "brightness" | "temperature" | "tint";
 
-const ZERO: Adjust = { vividness: 0, brightness: 0, temperature: 0, tint: 0 };
+const SAVE_MS = 300;
+const TRIM = 0.2;
 
-const SLIDERS: { key: keyof Adjust; label: string; min: number; max: number; step: number; left?: string; right?: string }[] = [
-  { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, left: "Soft", right: "Vivid" },
-  { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1 },
-  { key: "temperature", label: "Temperature", min: -100, max: 100, step: 1, left: "Cool", right: "Warm" },
-  { key: "tint", label: "Tint", min: -100, max: 100, step: 1, left: "Green", right: "Magenta" },
+const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
+
+const ZOOMS: { value: ZoomKey; label: string }[] = [
+  { value: "fit", label: "Fit" },
+  { value: "0.5", label: "50%" },
+  { value: "1", label: "100%" },
+  { value: "2", label: "200%" },
+];
+const MODES: { value: ViewMode; label: string }[] = [
+  { value: "positive", label: "Positive" },
+  { value: "negative", label: "Negative" },
+  { value: "split", label: "Split" },
+];
+const HIST_MODES: { value: HistogramMode; label: string }[] = [
+  { value: "rgb", label: "RGB" },
+  { value: "r", label: "R" },
+  { value: "g", label: "G" },
+  { value: "b", label: "B" },
+];
+const SLIDERS: { key: SliderKey; label: string; min: number; max: number; step: number; decimals: number }[] = [
+  { key: "exposure", label: "Exposure", min: -3, max: 3, step: 0.05, decimals: 2 },
+  { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, decimals: 1 },
+  { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1, decimals: 0 },
+  { key: "temperature", label: "Temperature", min: -100, max: 100, step: 1, decimals: 0 },
+  { key: "tint", label: "Tint", min: -100, max: 100, step: 1, decimals: 0 },
 ];
 
-const typing = () => {
-  const el = document.activeElement as HTMLElement | null;
-  if (!el) return false;
-  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
-};
+const isPending = (f: Frame) => f.width === 0;
+const sameAdjust = (a: Adjust, b: Adjust) => JSON.stringify(a) === JSON.stringify(b);
+const isDefault = (a: Adjust) => sameAdjust(a, ZERO);
+const signed = (v: number, decimals: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(decimals)}`;
+const scopeName = (s: Scope) => (s === "roll" ? "Roll" : "Frame");
+const zoomOf = (z: ZoomKey): Zoom => (z === "fit" ? "fit" : (Number(z) as 0.5 | 1 | 2));
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function formatTaken(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function exposureOf(f: Frame): string {
+  const m = f.meta;
+  if (!m) return "—";
+  const parts: string[] = [];
+  if (m.shutter_s !== null && m.shutter_s > 0) parts.push(formatShutter(m.shutter_s));
+  if (m.aperture !== null) parts.push(`f/${Number(m.aperture.toFixed(1))}`);
+  if (m.iso !== null) parts.push(`ISO ${m.iso}`);
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+function fileOf(f: Frame): string {
+  if (!f.meta) return "—";
+  const dot = f.file_name.lastIndexOf(".");
+  const ext = dot >= 0 ? f.file_name.slice(dot + 1).toUpperCase() : "";
+  return `${formatBytes(f.meta.file_bytes)}${ext ? ` ${ext}` : ""}`;
+}
+
+function statusOf(f: Frame): { label: string; className: string } {
+  if (isPending(f)) return { label: "Not processed", className: "dim" };
+  if (f.geometry.status === "needs_review") return { label: "Needs review", className: "warn" };
+  if (f.geometry.status === "confirmed") return { label: "Confirmed", className: "ok" };
+  return { label: "Auto", className: "ok" };
+}
+
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
+const addTriple = (a: Triple, b: Triple): Triple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+/** `roll` with the adjust of `scope` replaced. */
+function withAdjust(roll: Roll, scope: Scope, frameId: Id | null, adjust: Adjust): Roll {
+  if (scope === "roll") return { ...roll, adjust };
+  return { ...roll, frames: roll.frames.map((f) => (f.id === frameId ? { ...f, adjust } : f)) };
+}
+
+interface Draft { scope: Scope; frameId: Id; adjust: Adjust }
+interface PendingSave { scope: Scope; rollId: Id; frameId: Id; adjust: Adjust; timer: ReturnType<typeof setTimeout> }
 
 export default function ColorStep() {
   const roll = useStore((s) => s.roll);
   const selectedFrameId = useStore((s) => s.selectedFrameId);
+  const selectedIds = useStore((s) => s.selectedIds);
   const selectFrame = useStore((s) => s.selectFrame);
+  const setSelectedIds = useStore((s) => s.setSelectedIds);
   const setRoll = useStore((s) => s.setRoll);
   const goTo = useStore((s) => s.goTo);
   const clipboard = useStore((s) => s.clipboard);
   const setClipboard = useStore((s) => s.setClipboard);
   const tuningOpen = useStore((s) => s.tuningOpen);
   const toggleTuning = useStore((s) => s.toggleTuning);
-  const tuning = useStore((s) => s.settings?.tuning ?? null);
+  const settings = useStore((s) => s.settings);
+  const loadSettings = useStore((s) => s.loadSettings);
+  const history = useStore((s) => s.history);
+  const cursor = useStore((s) => s.cursor);
+  const pushHistory = useStore((s) => s.pushHistory);
 
   const [mode, setMode] = useState<Scope>("roll");
+  const [zoom, setZoom] = useState<ZoomKey>("fit");
+  const [view, setView] = useState<ViewMode>("positive");
+  const [holdNegative, setHoldNegative] = useState(false);
+  const [clipping, setClipping] = useState(false);
+  const [grid, setGrid] = useState(false);
+  const [readout, setReadout] = useState(false);
+  const [histMode, setHistMode] = useState<HistogramMode>("rgb");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const draftRef = useRef<Draft | null>(null);
-  draftRef.current = draft;
   const [version, setVersion] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const versionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [size, setSize] = useState<[number, number] | null>(null);
+  const [analysis, setAnalysis] = useState<AnalysisView | null>(null);
+  const [renderMs, setRenderMs] = useState<number | null>(null);
 
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const urlRef = useRef<string | null>(null);
+  const draftRef = useRef<Draft | null>(null);
+  const pending = useRef<PendingSave | null>(null);
+  const liveBefore = useRef<Draft | null>(null);
   const alive = useRef(true);
-  const [view, setView] = useState<AnalysisView | null>(null);
 
-  const renderPreview = useMemo(
-    () =>
-      latestOnly(
-        (rollId: Id, frameId: Id, override?: AdjustOverride) => api.renderPreview(rollId, frameId, 1600, override),
-        (blob: Blob) => {
-          if (!alive.current) return;
-          const next = URL.createObjectURL(blob);
-          if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-          urlRef.current = next;
-          setPreviewUrl(next);
-        },
-      ),
-    [],
-  );
+  const frames = roll?.frames ?? [];
+  const index = Math.max(0, frames.findIndex((f) => f.id === selectedFrameId));
+  const frame: Frame | null = frames[index] ?? null;
+  const frameId = frame?.id ?? null;
+  const ready = !!frame && !isPending(frame);
+  const scope: Scope = roll?.kind === "roll" ? mode : "frame";
+
+  useEffect(() => {
+    alive.current = true;
+    if (!useStore.getState().settings) void loadSettings();
+    return () => {
+      alive.current = false;
+    };
+  }, [loadSettings]);
+
+  const putDraft = (d: Draft | null) => {
+    draftRef.current = d;
+    setDraft(d);
+  };
+
+  // Saves: one pending save at a time, 300 ms after the last change.
+  const flush = async () => {
+    const p = pending.current;
+    if (!p) return;
+    clearTimeout(p.timer);
+    pending.current = null;
+    if (p.scope === "roll") await api.setRollAdjust(p.rollId, p.adjust);
+    else await api.setFrameAdjust(p.rollId, p.frameId, p.adjust);
+    if (!alive.current) return;
+    const d = draftRef.current;
+    if (d && d.adjust === p.adjust) putDraft(null);
+    setVersion((v) => v + 1);
+  };
+  const schedule = (s: Scope, rollId: Id, id: Id, adjust: Adjust) => {
+    const p = pending.current;
+    if (p && (p.scope !== s || p.frameId !== id || p.rollId !== rollId)) void flush();
+    else if (p) clearTimeout(p.timer);
+    pending.current = { scope: s, rollId, frameId: id, adjust, timer: setTimeout(() => void flush(), SAVE_MS) };
+  };
+
+  // A pending save goes out at once when the frame or scope changes or the screen closes.
+  useEffect(() => () => void flush(), [frameId, scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    liveBefore.current = null;
+  }, [frameId, scope]);
+
+  const storedAdjust = (s: Scope, id: Id | null = frameId): Adjust | null => {
+    const r = useStore.getState().roll;
+    if (!r) return null;
+    if (s === "roll") return r.adjust;
+    return r.frames.find((f) => f.id === id)?.adjust ?? null;
+  };
+
+  /** A live change (slider drag): store, preview override and debounced save; history on `commit`. */
+  const preview = (s: Scope, adjust: Adjust) => {
+    const r = useStore.getState().roll;
+    const before = storedAdjust(s);
+    if (!r || !frameId || !before) return;
+    if (!liveBefore.current) liveBefore.current = { scope: s, frameId, adjust: before };
+    setRoll(withAdjust(r, s, frameId, adjust));
+    putDraft({ scope: s, frameId, adjust });
+    schedule(s, r.id, frameId, adjust);
+  };
+
+  const commit = (s: Scope, id: Id, label: string, detail: string, next: Adjust) => {
+    const r = useStore.getState().roll;
+    const lb = liveBefore.current;
+    liveBefore.current = null;
+    const current = storedAdjust(s, id);
+    if (!r || !current) return;
+    const before = lb && lb.scope === s && lb.frameId === id ? lb.adjust : current;
+    if (!sameAdjust(current, next)) setRoll(withAdjust(r, s, id, next));
+    putDraft({ scope: s, frameId: id, adjust: next });
+    schedule(s, r.id, id, next);
+    if (sameAdjust(before, next)) return;
+    pushHistory({
+      label: `${scopeName(s)} · ${label}`,
+      detail,
+      undo: s === "roll" ? { kind: "roll_adjust", adjust: before } : { kind: "frame_adjust", frameId: id, adjust: before },
+      redo: s === "roll" ? { kind: "roll_adjust", adjust: next } : { kind: "frame_adjust", frameId: id, adjust: next },
+    });
+  };
+
+  const sliderChange = (key: SliderKey, v: number) => {
+    const a = storedAdjust(scope);
+    if (a && a[key] !== v) preview(scope, { ...a, [key]: v });
+  };
+  const sliderCommit = (key: SliderKey, label: string, decimals: number, v: number) => {
+    const a = storedAdjust(scope);
+    if (!a || !frameId) return;
+    commit(scope, frameId, label, signed(v, decimals), { ...a, [key]: v });
+  };
+
+  const pointCommit = (channel: number, point: Point, value: number, shown: number) => {
+    const a = storedAdjust(scope);
+    if (!a || !frameId) return;
+    const field = point === "black" ? "black_trim" : "white_trim";
+    const trim = [...a[field]] as Triple;
+    trim[channel] = Number(Math.min(TRIM, Math.max(-TRIM, trim[channel] + value - shown)).toFixed(3));
+    commit(scope, frameId, `${CHANNELS[channel]} ${point} pt`, signed(trim[channel], 3), { ...a, [field]: trim });
+  };
+
+  const autoPoints = () => {
+    const a = storedAdjust(scope);
+    if (!a || !frameId) return;
+    commit(scope, frameId, "Auto points", "", { ...a, black_trim: [0, 0, 0], white_trim: [0, 0, 0] });
+  };
+
+  const reset = () => {
+    if (!frameId) return;
+    commit(scope, frameId, "Reset", "", { ...ZERO });
+  };
+
+  const copy = () => {
+    const a = storedAdjust("frame");
+    if (a) setClipboard({ ...a, black_trim: [...a.black_trim] as Triple, white_trim: [...a.white_trim] as Triple });
+  };
+
+  const paste = () => {
+    const c = useStore.getState().clipboard;
+    if (!c || !frameId) return;
+    commit("frame", frameId, "Paste", "", { ...c });
+  };
+
+  const others = frameId ? selectedIds.filter((id) => id !== frameId && frames.some((f) => f.id === id)) : [];
+  const syncToSelected = async () => {
+    const r = useStore.getState().roll;
+    const a = storedAdjust("frame");
+    if (!r || !a || others.length === 0) return;
+    await flush();
+    for (const id of others) await api.setFrameAdjust(r.id, id, a);
+    const now = useStore.getState().roll;
+    if (now && now.id === r.id) {
+      setRoll({ ...now, frames: now.frames.map((f) => (others.includes(f.id) ? { ...f, adjust: a } : f)) });
+    }
+    setVersion((v) => v + 1);
+  };
+
+  const travel = async (to: number) => {
+    await flush();
+    putDraft(null);
+    const s = useStore.getState();
+    while (useStore.getState().cursor > to) {
+      const c = useStore.getState().cursor;
+      await s.undo();
+      if (useStore.getState().cursor === c) break;
+    }
+    while (useStore.getState().cursor < to) {
+      const c = useStore.getState().cursor;
+      await s.redo();
+      if (useStore.getState().cursor === c) break;
+    }
+    if (alive.current) setVersion((v) => v + 1);
+  };
+  const undo = () => travel(useStore.getState().cursor - 1);
+  const redo = () => travel(useStore.getState().cursor + 1);
+
+  const go = (id: Id) => {
+    selectFrame(id);
+    setSelectedIds([id]);
+  };
+  const step = (delta: number) => {
+    const next = frames[index + delta];
+    if (next) go(next.id);
+  };
+
+  // Frame size for the viewer and the status bar.
+  const geometryKey = frame ? JSON.stringify(frame.geometry) : "";
+  useEffect(() => {
+    if (!roll || !frame || !ready) {
+      setSize(null);
+      return;
+    }
+    let live = true;
+    api.getFrameSize(roll.id, frame.id, frame.geometry).then((s) => live && setSize(s)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [roll?.id, frameId, geometryKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const override: AdjustOverride | undefined =
+    draft && draft.frameId === frameId
+      ? draft.scope === "roll"
+        ? { roll_adjust: draft.adjust }
+        : { frame_adjust: draft.adjust }
+      : undefined;
+  const overrideKey = JSON.stringify(override ?? null);
 
   const loadAnalysis = useMemo(
     () =>
       latestOnly(
-        (rollId: Id, frameId: Id, override?: AdjustOverride) => api.getAnalysis(rollId, frameId, override),
+        (rollId: Id, id: Id, o?: AdjustOverride) => api.getAnalysis(rollId, id, o),
         (v: AnalysisView) => {
-          if (alive.current) setView(v);
+          if (alive.current) setAnalysis(v);
         },
       ),
     [],
   );
-
   useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-      urlRef.current = null;
-      if (versionTimer.current) clearTimeout(versionTimer.current);
-    };
-  }, []);
-
-  const frame: Frame | undefined = roll ? roll.frames.find((f) => f.id === selectedFrameId) ?? roll.frames[0] : undefined;
-  const scope: Scope = roll?.kind === "roll" ? mode : "frame";
-
-  const override: AdjustOverride | undefined = draft
-    ? draft.scope === "roll"
-      ? { roll_adjust: draft.adjust }
-      : { frame_adjust: draft.adjust }
-    : undefined;
-  const overrideKey = JSON.stringify(override ?? null);
-
-  useEffect(() => {
-    if (!roll || !frame) return;
-    renderPreview(roll.id, frame.id, override);
+    if (!roll || !frame || !ready) {
+      setAnalysis(null);
+      return;
+    }
     loadAnalysis(roll.id, frame.id, override);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    roll?.id,
-    frame?.id,
-    overrideKey,
-    JSON.stringify(roll?.adjust ?? null),
-    JSON.stringify(frame?.adjust ?? null),
-    JSON.stringify(tuning),
-    refresh,
-  ]);
+  }, [roll?.id, frameId, ready, overrideKey, JSON.stringify(roll?.adjust ?? null), JSON.stringify(frame?.adjust ?? null), JSON.stringify(settings?.tuning ?? null), refresh]);
 
-  // A draft belongs to one frame and one scope.
-  useEffect(() => {
-    setDraft(null);
-  }, [roll?.id, frame?.id, scope]);
-
-  const bumpVersion = useCallback(() => {
-    if (versionTimer.current) clearTimeout(versionTimer.current);
-    versionTimer.current = setTimeout(() => {
-      versionTimer.current = null;
-      setVersion((v) => v + 1);
-    }, 300);
-  }, []);
-
-  const save = async (target: Scope, rollId: Id, frameId: Id | null, adjust: Adjust) => {
-    if (target === "roll") await api.setRollAdjust(rollId, adjust);
-    else if (frameId) await api.setFrameAdjust(rollId, frameId, adjust);
-    const r: Roll | null = useStore.getState().roll;
-    if (r && r.id === rollId) {
-      setRoll(
-        target === "roll"
-          ? { ...r, adjust }
-          : { ...r, frames: r.frames.map((f) => (f.id === frameId ? { ...f, adjust } : f)) },
-      );
-    }
-    bumpVersion();
+  // Keys.
+  const keys: Record<string, () => void> = {
+    ArrowLeft: () => step(-1),
+    ArrowRight: () => step(1),
+    "\\": () => setHoldNegative(true),
+    z: () => setZoom((z) => (z === "fit" ? "1" : "fit")),
+    j: () => setClipping((v) => !v),
+    g: () => setGrid((v) => !v),
+    i: () => setReadout((v) => !v),
+    "mod+z": () => void undo(),
+    "shift+mod+z": () => void redo(),
+    "mod+c": copy,
+    "mod+v": paste,
+    "shift+mod+t": toggleTuning,
   };
-
-  const stored = (target: Scope): Adjust | null => {
-    const r = useStore.getState().roll;
-    if (!r) return null;
-    if (target === "roll") return r.adjust;
-    return r.frames.find((f) => f.id === frame?.id)?.adjust ?? null;
-  };
-
-  const shown = (target: Scope): Adjust => {
-    if (draft && draft.scope === target) return draft.adjust;
-    return (target === "roll" ? roll?.adjust : frame?.adjust) ?? ZERO;
-  };
-
-  const onChange = (key: keyof Adjust, v: number) => {
-    const base = draftRef.current?.scope === scope ? draftRef.current.adjust : stored(scope);
-    if (!base) return;
-    const next = { scope, adjust: { ...base, [key]: v } };
-    draftRef.current = next;
-    setDraft(next);
-  };
-
-  const onCommit = async (key: keyof Adjust, v: number) => {
-    if (!roll || !frame) return;
-    const base = stored(scope);
-    if (!base) return;
-    const adjust = { ...base, [key]: v };
-    const mine = draftRef.current;
-    await save(scope, roll.id, frame.id, adjust);
-    if (draftRef.current === mine) {
-      draftRef.current = null;
-      setDraft(null);
-    }
-  };
-
-  const reset = (target: Scope) => {
-    if (!roll || !frame) return;
-    draftRef.current = null;
-    setDraft(null);
-    void save(target, roll.id, frame.id, { ...ZERO });
-  };
-
-  const copy = () => {
-    const s = useStore.getState();
-    const f = s.roll?.frames.find((x) => x.id === (s.selectedFrameId ?? s.roll?.frames[0]?.id));
-    if (f) setClipboard({ ...f.adjust });
-  };
-
-  const paste = () => {
-    const s = useStore.getState();
-    const r = s.roll;
-    const id = s.selectedFrameId ?? r?.frames[0]?.id ?? null;
-    if (!r || !id || !s.clipboard) return;
-    draftRef.current = null;
-    setDraft(null);
-    void save("frame", r.id, id, { ...s.clipboard });
-  };
-
-  const actions = useRef({ copy, paste });
-  actions.current = { copy, paste };
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.shiftKey) {
-        const k = e.key.toLowerCase();
-        if (k === "c") {
-          e.preventDefault();
-          actions.current.copy();
-        } else if (k === "v") {
-          e.preventDefault();
-          actions.current.paste();
-        } else if (k === "t") {
-          e.preventDefault();
-          toggleTuning();
-        }
-        return;
-      }
-      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.altKey && !typing()) {
-        const s = useStore.getState();
-        const frames = s.roll?.frames ?? [];
-        if (frames.length === 0) return;
-        const i = Math.max(0, frames.findIndex((f) => f.id === s.selectedFrameId));
-        const j = e.key === "ArrowRight" ? Math.min(frames.length - 1, i + 1) : Math.max(0, i - 1);
-        if (j !== i || s.selectedFrameId === null) {
-          e.preventDefault();
-          s.selectFrame(frames[j].id);
-        }
-      }
+      if (e.defaultPrevented) return;
+      const k = shortcutKey(e);
+      if (isEditable(e.target) && k !== "shift+mod+t") return;
+      const fn = keysRef.current[k];
+      if (!fn) return;
+      e.preventDefault();
+      fn();
     };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === "\\") setHoldNegative(false);
+    };
+    const onBlur = () => setHoldNegative(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [toggleTuning]);
-
-  const onTuned = () => {
-    setRefresh((n) => n + 1);
-    bumpVersion();
-  };
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   if (!roll) {
     return (
-      <div className="app">
-        <Stepper />
+      <div className="cs">
+        <TopBar title="Film Negative Guide" step="color" onStep={goTo} />
       </div>
     );
   }
 
-  const values = shown(scope);
-  const sliders = SLIDERS.map((s) => (
-    <Slider
-      key={`${scope}-${s.key}`}
-      label={s.label}
-      value={values[s.key]}
-      min={s.min}
-      max={s.max}
-      step={s.step}
-      leftHint={s.left}
-      rightHint={s.right}
-      onChange={(v) => onChange(s.key, v)}
-      onCommit={(v) => void onCommit(s.key, v)}
-    />
-  ));
+  const leaving = (s: "frame" | "color" | "export" | "library") => {
+    void flush();
+    goTo(s);
+  };
 
-  const frameButtons = (
-    <>
-      <button onClick={() => reset("frame")} disabled={!frame}>Reset frame</button>
-      <button onClick={copy} disabled={!frame}>Copy adjustments</button>
-      <button onClick={paste} disabled={!frame || !clipboard}>Paste adjustments</button>
-    </>
-  );
+  const rollAdjust = roll.adjust;
+  const frameAdjust = frame?.adjust ?? ZERO;
+  const values = scope === "roll" ? rollAdjust : frameAdjust;
+  const blackTrim = addTriple(rollAdjust.black_trim, frameAdjust.black_trim);
+  const whiteTrim = addTriple(rollAdjust.white_trim, frameAdjust.white_trim);
+  const status = frame ? statusOf(frame) : null;
+  const g = frame?.geometry;
+  const tuning = settings?.tuning;
+  const zoomLabel = ZOOMS.find((z) => z.value === zoom)!.label;
 
   return (
-    <div className="app">
-      <Stepper />
-      <main className="main-view preview">
-        {frame && (previewUrl ? <img src={previewUrl} alt={frame.file_name} draggable={false} /> : <div className="blob-placeholder" aria-label={frame.file_name} />)}
-      </main>
-      <aside className="side-panel">
-        {roll.kind === "roll" && (
-          <div className="toggle" role="group">
-            <button aria-pressed={mode === "roll"} onClick={() => setMode("roll")}>Whole roll</button>
-            <button aria-pressed={mode === "frame"} onClick={() => setMode("frame")}>This frame</button>
-          </div>
-        )}
-        {scope === "roll" ? (
-          <>
-            <h2>Roll adjustments</h2>
-            <p className="help">These apply to every frame on the roll. Set them first.</p>
-            {sliders}
-            <button onClick={() => reset("roll")}>Reset roll</button>
-          </>
-        ) : (
-          <>
-            <h2>Frame adjustments</h2>
-            {roll.kind === "roll" && <p className="help">Offsets for this frame, added to the roll's settings.</p>}
-            {sliders}
-            {frameButtons}
-          </>
-        )}
-        <Histogram view={view} showMarkers={tuningOpen} />
-        <button className="primary" onClick={() => goTo("export")}>Next: Export</button>
-      </aside>
-      <Filmstrip
-        roll={roll}
-        selectedId={frame?.id ?? null}
-        onSelect={selectFrame}
-        thumbFor={(f: Frame) => api.renderPreview(roll.id, f.id, 160)}
-        version={version}
+    <div className="cs">
+      <TopBar
+        title={roll.name}
+        sub={`${roll.film_stock ? `${roll.film_stock} · ` : ""}Frame ${index + 1} of ${frames.length}`}
+        step="color"
+        onStep={leaving}
+        right={
+          <button type="button" className="pill" onClick={() => leaving("library")}>
+            Library
+          </button>
+        }
       />
-      {tuningOpen && <TuningPanel view={view} onTuned={onTuned} />}
+      <Toolbar label="Color tools">
+        <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
+        <Segmented label="View" options={MODES} value={view} onChange={setView} />
+        <ToggleButton pressed={clipping} onChange={setClipping} hint="J">Clipping</ToggleButton>
+        <ToggleButton pressed={grid} onChange={setGrid} hint="G">Grid</ToggleButton>
+        <ToggleButton pressed={readout} onChange={setReadout} hint="I">Readout</ToggleButton>
+        <span className="spacer" />
+        <span className="mono dim cs-file">{frame?.file_name ?? ""}</span>
+        <span className="spacer" />
+        <ToolButton onClick={() => void undo()} disabled={cursor === 0}>
+          <span aria-hidden="true">↶ </span>Undo
+        </ToolButton>
+        <ToolButton onClick={() => void redo()} disabled={cursor >= history.length}>
+          <span aria-hidden="true">↷ </span>Redo
+        </ToolButton>
+        <ToolButton hint="⌘C" onClick={copy} disabled={!frame}>Copy</ToolButton>
+        <ToolButton hint="⌘V" onClick={paste} disabled={!frame || !clipboard}>Paste</ToolButton>
+        <ToolButton onClick={reset} disabled={!frame}>{scope === "roll" ? "Reset roll" : "Reset frame"}</ToolButton>
+      </Toolbar>
+      <div className="cs-body">
+        <Panel side="left">
+          <Section title="Scan">
+            <KeyValue
+              rows={[
+                ["Camera", frame?.meta?.camera || "—"],
+                ["Lens", frame?.meta?.lens || "—"],
+                ["Exposure", frame ? exposureOf(frame) : "—"],
+                ["Scanned", formatTaken(frame?.meta?.taken_at)],
+                ["Sensor", frame && ready ? `${frame.width} × ${frame.height}` : "—"],
+                ["Frame", size ? `${size[0]} × ${size[1]}` : "—"],
+                ["File", frame ? fileOf(frame) : "—"],
+              ]}
+            />
+          </Section>
+          <Section title="Frame edges" aside={status ? <span className={status.className}>{status.label.toLowerCase()}</span> : undefined}>
+            <KeyValue
+              rows={[
+                ["Status", status?.label ?? "—"],
+                ["Confidence", g && ready ? g.confidence.toFixed(2) : "—"],
+                ["Rotation", g && ready ? `${g.rotation}°` : "—"],
+                ["Inset", g && ready ? `${(g.inset * 100).toFixed(1)}%` : "—"],
+                ["Straighten", g && ready ? `${signed(g.straighten, 1)}°` : "—"],
+              ]}
+            />
+          </Section>
+          <div className="grow cs-history">
+            <Section title="History" aside={String(history.length)}>
+              <ul className="hl" aria-label="History">
+                {history.map((h, i) => (
+                  <li key={i} className={i === cursor - 1 ? "on" : i >= cursor ? "undone" : undefined}>
+                    <button type="button" aria-current={i === cursor - 1 ? "true" : undefined} onClick={() => void travel(i + 1)}>
+                      <span>{h.label}</span>
+                      <span className="mono">{h.detail}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          </div>
+        </Panel>
+        <div className="cs-center">
+          {frame && ready ? (
+            <Viewer
+              rollId={roll.id}
+              frameId={frame.id}
+              override={override}
+              version={JSON.stringify([roll.adjust, frame.adjust, settings?.tuning ?? null, refresh])}
+              zoom={zoomOf(zoom)}
+              mode={holdNegative ? "negative" : view}
+              clipping={clipping}
+              grid={grid}
+              readout={readout}
+              frameSize={size}
+              onRenderMs={setRenderMs}
+            />
+          ) : (
+            <div className="cv-stage">
+              <p className="cs-empty">{frame ? "This scan is not processed yet." : "No frames."}</p>
+            </div>
+          )}
+          {tuningOpen && <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />}
+        </div>
+        <Panel side="right">
+          <Section title="Histogram" aside={<Segmented label="Histogram channels" options={HIST_MODES} value={histMode} onChange={setHistMode} />}>
+            <Histogram view={analysis} mode={histMode} />
+            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onCommit={pointCommit} />
+            <p className="cs-note mono">Points are typeable. Red = your trim on top of auto.</p>
+          </Section>
+          <Section
+            title={
+              <span className="cs-scope" role="group" aria-label="Scope">
+                {roll.kind === "roll" && (
+                  <button type="button" aria-pressed={scope === "roll"} onClick={() => setMode("roll")}>Whole roll</button>
+                )}
+                <button type="button" aria-pressed={scope === "frame"} onClick={() => setMode("frame")}>This frame</button>
+              </span>
+            }
+            aside="roll + frame"
+          >
+            {SLIDERS.map((s) => (
+              <Slider
+                key={`${scope}-${frameId}-${s.key}`}
+                label={s.label}
+                value={values[s.key]}
+                min={s.min}
+                max={s.max}
+                step={s.step}
+                decimals={s.decimals}
+                neutral={0}
+                note={`${signed(rollAdjust[s.key], s.decimals)} roll  ${signed(frameAdjust[s.key], s.decimals)} frame`}
+                onChange={(v) => sliderChange(s.key, v)}
+                onCommit={(v) => sliderCommit(s.key, s.label, s.decimals, v)}
+              />
+            ))}
+          </Section>
+          <div className="cs-btns">
+            <ToolButton onClick={autoPoints} disabled={!frame}>Auto points</ToolButton>
+            <ToolButton onClick={() => void syncToSelected()} disabled={others.length === 0}>Sync to selected</ToolButton>
+          </div>
+          <button type="button" className="cta" onClick={() => leaving("export")}>Next: Export</button>
+        </Panel>
+      </div>
+      <Filmstrip
+        frames={frames}
+        selectedId={frameId}
+        selectedIds={selectedIds.length > 0 ? selectedIds : frameId ? [frameId] : []}
+        kind="positive"
+        version={`${version}`}
+        badge={(f) => (isDefault(f.adjust) ? null : <b className="dot">● adj</b>)}
+        onSelect={(id, ids) => {
+          selectFrame(id);
+          setSelectedIds(ids);
+        }}
+      />
+      <StatusBar
+        left={[
+          `${zoomLabel} · ${size ? `${size[0]} × ${size[1]}` : "—"} px`,
+          "sRGB · 16-bit",
+          `Clip rule: ${tuning?.clip_rule ?? "—"}`,
+          `Edge percentile ${tuning ? tuning.edge_percentile.toFixed(2) : "—"}`,
+          `Render ${renderMs ?? "—"} ms`,
+        ]}
+        right={["← → frame", "\\ before/after", "Z zoom", "⇧ drag = fine", "double-click = reset"]}
+      />
     </div>
   );
 }
+
