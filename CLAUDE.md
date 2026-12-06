@@ -25,7 +25,7 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 ## Interface
 - docs/design/darkroom-timer.html (option C) is the visual reference; docs/design/darkroom-timer-design.md says what moved where.
 - The stage behind a photo is flat neutral gray.
-- Fraunces only on Library roll names; no italics, no uppercase labels.
+- One typeface, IBM Plex Sans, at 11, 13 or 15px (larger only for a screen title or countdown); numbers use tabular figures, not a monospace font. No italics, no uppercase labels.
 - Less-used controls live in each screen's More menu.
 
 ## Git

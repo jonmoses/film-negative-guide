@@ -3,20 +3,20 @@
 .fs-body { flex: 1; min-height: 0; display: flex; }
 
 /* Frame list */
-.fl { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+.fl { list-style: none; margin: 0; padding: 0; font-size: 13px; }
 .fl li button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; padding: 3px 6px; border-radius: 4px; color: var(--dim); cursor: pointer; }
 .fl li button:hover { background: #1a1a1a; }
 .fl li button:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
 .fl li.on button { background: var(--raise); color: var(--ink); }
-.fl li .mono { font-size: 11.5px; }
+.fl li .mono { font-size: 11px; }
 
 /* Center: banner and stage. The stage is flat neutral gray. */
 .fs-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.fs-banner { display: flex; align-items: center; gap: 12px; padding: 6px 14px; background: var(--pan); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--amber); flex: none; }
+.fs-banner { display: flex; align-items: center; gap: 12px; padding: 6px 14px; background: var(--pan); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--amber); flex: none; }
 .fs-banner-bar { flex: 1; max-width: 260px; }
 .fs-stage { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--stage-a); display: grid; place-items: center; padding: 18px; }
 .fs-stage.fit { overflow: hidden; }
-.fs-empty { color: #9a9a9a; font: 400 14px var(--font-sans); }
+.fs-empty { color: #9a9a9a; font: 400 15px var(--font-sans); }
 .fs-result { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .fs-result img { max-width: 100%; max-height: 100%; box-shadow: 0 14px 40px rgba(0, 0, 0, .6); }
 
@@ -39,10 +39,10 @@
 .loupe::after { top: 50%; left: 0; right: 0; height: 1px; }
 
 /* Right panel */
-.fs-hint { margin: 0 0 6px; font-size: 11.5px; color: var(--dim); }
-.fs-corners { width: 100%; border-collapse: collapse; font: 400 12px var(--font-mono); }
+.fs-hint { margin: 0 0 6px; font-size: 11px; color: var(--dim); }
+.fs-corners { width: 100%; border-collapse: collapse; font: 400 13px var(--font-mono); }
 .fs-corners th, .fs-corners td { text-align: right; padding: 2px 4px; font-weight: 400; }
-.fs-corners thead th { color: var(--dim); font: 400 11.5px var(--font-sans); }
+.fs-corners thead th { color: var(--dim); font: 400 11px var(--font-sans); }
 .fs-corners tbody th { text-align: left; }
 .fs-corners tbody th button { all: unset; cursor: pointer; color: var(--dim); }
 .fs-corners tbody th button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
