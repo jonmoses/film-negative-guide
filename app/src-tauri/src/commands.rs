@@ -109,6 +109,11 @@ pub async fn get_settings(app: AppHandle) -> Result<Settings, String> {
 }
 
 #[tauri::command]
+pub async fn get_library_problem(app: AppHandle) -> Result<Option<String>, String> {
+    blocking(app, |st, _| Ok(state::library_problem(st))).await
+}
+
+#[tauri::command]
 pub async fn set_tuning(app: AppHandle, tuning: Tuning) -> Result<(), String> {
     blocking(app, move |st, _| state::set_tuning(st, tuning)).await
 }

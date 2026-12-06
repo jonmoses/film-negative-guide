@@ -328,3 +328,56 @@ fn originals_unchanged_after_everything() {
         assert_eq!(std::fs::read(originals.join(n)).unwrap(), copy_bytes[i]);
     }
 }
+
+#[test]
+fn concurrent_frame_adjusts_are_all_saved() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let value = |k: usize| Adjust { brightness: 10.0 * (k + 1) as f32, ..Adjust::default() };
+    std::thread::scope(|scope| {
+        for t in 0..8 {
+            let (env, rid, ids) = (&env, &rid, &ids);
+            scope.spawn(move || {
+                for i in 0..25 {
+                    let k = (t + i) % 2;
+                    set_frame_adjust(&env.state, rid, &ids[k], value(k)).unwrap();
+                }
+            });
+        }
+    });
+    let text = std::fs::read_to_string(env.lib_root().join("Rolls").join("T").join("roll.json")).unwrap();
+    let roll: fng_library::Roll = serde_json::from_str(&text).unwrap();
+    for (k, id) in ids.iter().enumerate() {
+        let f = roll.frames.iter().find(|f| &f.id == id).unwrap();
+        assert_eq!(f.adjust, value(k), "frame {k}");
+    }
+    let leftovers: Vec<String> = sorted_dir(&env.lib_root().join("Rolls").join("T"))
+        .into_iter()
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn unavailable_library_root_falls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("not-a-folder");
+    std::fs::write(&blocker, b"x").unwrap();
+    let missing = blocker.join("Film Negative Guide");
+    let settings_path = dir.path().join("config.json");
+    Settings { library_root: missing.clone(), ..Settings::default() }.save_to(&settings_path).unwrap();
+    let saved = std::fs::read_to_string(&settings_path).unwrap();
+    let fallback = dir.path().join("fallback");
+
+    let state = AppState::open(settings_path.clone(), &fallback).unwrap();
+    assert_eq!(library_problem(&state), Some(format!("Library folder {} is not available", missing.display())));
+    assert!(list_rolls(&state).unwrap().is_empty());
+    assert!(fallback.join("Rolls").is_dir());
+    assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), saved, "the saved setting is kept");
+
+    let other = dir.path().join("other");
+    set_library_root(&state, other).unwrap();
+    assert_eq!(library_problem(&state), None);
+}

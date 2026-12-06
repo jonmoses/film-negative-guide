@@ -54,6 +54,17 @@ describe("Library", () => {
     await waitFor(() => expect(useStore.getState().settings?.library_root).toBe("/tmp/lib"));
   });
 
+  it("shows an unavailable library folder beside Change…", async () => {
+    vi.spyOn(mockApi, "getLibraryProblem").mockResolvedValue("Library folder /Volumes/Film is not available");
+    await renderLibrary();
+    expect(await screen.findByText("Library folder /Volumes/Film is not available")).toBeInTheDocument();
+  });
+
+  it("shows no problem when the library folder is available", async () => {
+    await renderLibrary();
+    expect(screen.queryByText(/is not available/)).not.toBeInTheDocument();
+  });
+
   it("Keep current does not set", async () => {
     vi.spyOn(mockApi, "pickFolder").mockResolvedValue("/tmp/lib");
     const set = vi.spyOn(mockApi, "setLibraryRoot");

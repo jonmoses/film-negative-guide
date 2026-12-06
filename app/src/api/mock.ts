@@ -170,6 +170,9 @@ export const mockApi: Api = {
   async getSettings() {
     return settings();
   },
+  async getLibraryProblem() {
+    return null;
+  },
   async setTuning(tuning) {
     state.tuning = clone(tuning);
   },

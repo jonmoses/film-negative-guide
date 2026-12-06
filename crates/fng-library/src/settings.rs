@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use fng_engine::{ExportPreset, Tuning};
 use serde::{Deserialize, Serialize};
@@ -55,7 +56,8 @@ impl Settings {
     }
 }
 
-/// Writes to a temporary file in the same folder, then renames it into place.
+/// Writes to a temporary file in the same folder, then renames it into place. The temporary name is
+/// unique to this process and call, so overlapping writes never share (and half-write) one file.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), LibraryError> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -63,7 +65,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), LibraryError
         }
     }
     let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
-    tmp_name.push(".tmp");
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    tmp_name.push(format!(".{}.{n}.tmp", std::process::id()));
     let tmp = path.with_file_name(tmp_name);
     fs::write(&tmp, bytes)?;
     if let Err(e) = fs::rename(&tmp, path) {

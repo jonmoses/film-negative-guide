@@ -10,9 +10,11 @@ export default function Library() {
   const setSettings = useStore((s) => s.setSettings);
   const [rolls, setRolls] = useState<RollSummary[] | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     api.listRolls().then(setRolls);
+    api.getLibraryProblem().then(setProblem);
   }, []);
   useEffect(reload, [reload]);
 
@@ -38,6 +40,7 @@ export default function Library() {
         <div className="library-root">
           <span>Library: {settings?.library_root}</span>
           <button onClick={change}>Change…</button>
+          {problem && <span className="library-problem" role="alert">{problem}</span>}
         </div>
         {pending && (
           <div className="confirm">

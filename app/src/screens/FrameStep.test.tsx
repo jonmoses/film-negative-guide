@@ -46,6 +46,23 @@ describe("FrameStep", () => {
     expect(useStore.getState().roll?.frames[0].geometry.status).toBe("confirmed");
   });
 
+  it("fits the rotated scan in the corner editor", async () => {
+    const frame = useStore.getState().roll!.frames[0];
+    const aspect = frame.width === 0 ? 1.5 : frame.width / frame.height;
+    const { container } = render(<FrameStep />);
+    const svg = () => container.querySelector("svg.corner-editor")!;
+    const box = () => svg().getAttribute("viewBox")!.split(" ").map(Number);
+    expect(box()).toEqual([0, 0, aspect, 1]);
+    click("Rotate right");
+    await waitFor(() => expect(box()[2]).toBeCloseTo(1));
+    expect(box()[3]).toBeCloseTo(aspect);
+    // Centered on the scan's center (aspect / 2, 0.5).
+    expect(box()[0] + box()[2] / 2).toBeCloseTo(aspect / 2);
+    expect(box()[1] + box()[3] / 2).toBeCloseTo(0.5);
+    click("Rotate right");
+    await waitFor(() => expect(box()).toEqual([0, 0, aspect, 1]));
+  });
+
   it("flips", async () => {
     const spy = vi.spyOn(mockApi, "setGeometry");
     render(<FrameStep />);

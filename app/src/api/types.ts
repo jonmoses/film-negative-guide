@@ -34,6 +34,8 @@ export interface Api {
   renderPreview(rollId: Id, frameId: Id, maxEdge: number, override?: AdjustOverride): Promise<Blob>;
   getAnalysis(rollId: Id, frameId: Id, override?: AdjustOverride): Promise<AnalysisView>;
   getSettings(): Promise<Settings>;
+  /** "Library folder <path> is not available" when the saved library folder could not be opened, else null. */
+  getLibraryProblem(): Promise<string | null>;
   setTuning(tuning: Tuning): Promise<void>;
   setLibraryRoot(path: string): Promise<Settings>;
   saveExportPreset(preset: ExportPreset): Promise<Settings>;

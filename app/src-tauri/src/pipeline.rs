@@ -16,7 +16,9 @@ use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollSummary}
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-pub use crate::state::{delete_export_preset, get_settings, save_export_preset, set_library_root, set_tuning};
+pub use crate::state::{
+    delete_export_preset, get_settings, library_problem, save_export_preset, set_library_root, set_tuning,
+};
 use crate::state::{lock, AppState, CachedFrame, CACHE_LIMIT};
 
 const PROXY_EDGE: u32 = 1600;
@@ -144,6 +146,7 @@ pub fn get_roll(state: &AppState, roll_id: &str) -> Result<Roll, String> {
 }
 
 pub fn rename_roll(state: &AppState, roll_id: &str, name: &str, film_stock: &str) -> Result<Roll, String> {
+    let _rolls = lock(&state.rolls);
     state.library().rename_roll(roll_id, name, film_stock).map_err(s)
 }
 
@@ -154,7 +157,10 @@ pub fn import_pipeline(
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ImportResult, String> {
     let lib = state.library();
-    let mut result = lib.import(paths, target).map_err(s)?;
+    let mut result = {
+        let _rolls = lock(&state.rolls);
+        lib.import(paths, target).map_err(s)?
+    };
     let roll_id = result.roll.id.clone();
     let new_ids: HashSet<&str> = result.new_frame_ids.iter().map(String::as_str).collect();
     let work: Vec<Frame> = result.roll.frames.iter().filter(|f| new_ids.contains(f.id.as_str())).cloned().collect();
@@ -172,6 +178,10 @@ pub fn import_pipeline(
             })
             .collect()
     });
+    // The roll may have changed while the frames were decoded (the loose collection can be edited
+    // meanwhile): apply the outcomes to the roll as it now is, under the lock.
+    let _rolls = lock(&state.rolls);
+    result.roll = lib.load_roll(&roll_id).map_err(s)?;
     for (id, outcome) in outcomes {
         let frame = find_frame_mut(&mut result.roll, &id)?;
         match outcome {
@@ -238,6 +248,7 @@ pub fn analysis_view(
 
 fn update_roll(state: &AppState, roll_id: &str, change: impl FnOnce(&mut Roll) -> Result<(), String>) -> Result<Roll, String> {
     let lib = state.library();
+    let _rolls = lock(&state.rolls);
     let mut roll = lib.load_roll(roll_id).map_err(s)?;
     change(&mut roll)?;
     lib.save_roll(&roll).map_err(s)?;
@@ -283,11 +294,13 @@ pub fn apply_geometry_to_roll(state: &AppState, roll_id: &str, from_frame_id: &s
 }
 
 pub fn redetect_frame(state: &AppState, roll_id: &str, frame_id: &str) -> Result<Geometry, String> {
+    // Decode and detect outside the roll lock; only the change itself is made under it.
     let lib = state.library();
+    let roll = lib.load_roll(roll_id).map_err(s)?;
+    let proxy = load_proxy(&lib, roll_id, find_frame(&roll, frame_id)?)?;
     let mut geometry = None;
     update_roll(state, roll_id, |roll| {
         let frame = find_frame_mut(roll, frame_id)?;
-        let proxy = load_proxy(&lib, roll_id, frame)?;
         frame.geometry = detected_geometry(&proxy, &frame.geometry);
         geometry = Some(frame.geometry.clone());
         Ok(())

@@ -87,9 +87,13 @@ export default function CornerEditor({ scan, scanKey, aspect, geometry, onChange
   };
 
   const points = geometry.corners.map(([x, y]) => `${x * aspect},${y}`).join(" ");
+  // The viewBox is the bounding box of the rotated scan, so a quarter turn neither clips the scan
+  // nor hides corner handles. Pointer positions go through the group's CTM, so they stay right.
+  const quarter = geometry.rotation === 90 || geometry.rotation === 270;
+  const viewBox = quarter ? `${(aspect - 1) / 2} ${(1 - aspect) / 2} 1 ${aspect}` : `0 0 ${aspect} 1`;
 
   return (
-    <svg className="corner-editor" viewBox={`0 0 ${aspect} 1`} preserveAspectRatio="xMidYMid meet">
+    <svg className="corner-editor" viewBox={viewBox} preserveAspectRatio="xMidYMid meet">
       <g ref={groupRef} transform={`rotate(${geometry.rotation} ${aspect / 2} 0.5)`}>
         {url && <image href={url} x={0} y={0} width={aspect} height={1} preserveAspectRatio="none" />}
         <polygon points={points} fill="none" stroke="#5ac8fa" strokeWidth={2} style={{ vectorEffect: "non-scaling-stroke" }} />

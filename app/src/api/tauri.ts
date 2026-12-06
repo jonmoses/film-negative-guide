@@ -44,6 +44,7 @@ export const tauriApi: Api = {
   },
   getAnalysis: (rollId, frameId, override) => invoke("get_analysis", { rollId, frameId, override }),
   getSettings: () => invoke("get_settings"),
+  getLibraryProblem: () => invoke("get_library_problem"),
   setTuning: (tuning) => invoke("set_tuning", { tuning }),
   setLibraryRoot: (path) => invoke("set_library_root", { path }),
   saveExportPreset: (preset) => invoke("save_export_preset", { preset }),

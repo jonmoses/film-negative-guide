@@ -48,6 +48,7 @@ input[type="text"] {
 .slider input { width: 100%; accent-color: var(--accent); }
 .library-body, .import { padding: 16px; max-width: 720px; }
 .library-root { display: flex; gap: 8px; align-items: center; color: var(--muted); margin-bottom: 12px; }
+.library-problem { color: #e0a040; }
 .confirm { background: var(--panel); padding: 12px; border-radius: 4px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
 .confirm p { width: 100%; margin: 0; }
 .roll-list { list-style: none; margin: 0; padding: 0; }

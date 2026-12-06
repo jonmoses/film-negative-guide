@@ -6,7 +6,9 @@ use fng_library::Settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app_state = state::AppState::new(Settings::default_path()).expect("could not open the library");
+    // Falls back to the default library folder when the saved one is not available; only a
+    // default folder that cannot be created either stops the app.
+    let app_state = state::AppState::new(Settings::default_path()).expect("could not open the default library folder");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -25,6 +27,7 @@ pub fn run() {
             commands::render_preview,
             commands::get_analysis,
             commands::get_settings,
+            commands::get_library_problem,
             commands::set_tuning,
             commands::set_library_root,
             commands::save_export_preset,

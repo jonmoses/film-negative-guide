@@ -1,7 +1,7 @@
 //! Application state: settings, the open library and the proxy-frame cache.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fng_engine::analyze::Analysis;
@@ -23,6 +23,12 @@ pub struct AppState {
     pub settings_path: PathBuf,
     pub settings: Mutex<Settings>,
     pub library: Mutex<Library>,
+    /// Set when the saved library folder could not be opened at launch and the default folder is
+    /// in use instead; cleared when a library folder is chosen.
+    pub library_problem: Mutex<Option<String>>,
+    /// Held across every load, change and save of a `roll.json`, so overlapping commands never
+    /// lose an update.
+    pub rolls: Mutex<()>,
     pub frames: Mutex<HashMap<String, CachedFrame>>,
 }
 
@@ -31,14 +37,30 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
-    /// Loads settings from `settings_path` and opens the library at their `library_root`.
+    /// Loads settings from `settings_path` and opens the library at their `library_root`, or at
+    /// the default library root when that folder is not available (see `open`).
     pub fn new(settings_path: PathBuf) -> Result<AppState, String> {
+        AppState::open(settings_path, &Settings::default_library_root())
+    }
+
+    /// Loads settings from `settings_path` and opens the library at their `library_root`. When that
+    /// folder cannot be opened (an external drive that is not connected), opens `fallback_root`
+    /// instead and records the problem; the saved setting is left as it is.
+    pub fn open(settings_path: PathBuf, fallback_root: &Path) -> Result<AppState, String> {
         let settings = Settings::load_from(&settings_path);
-        let library = Library::open(&settings.library_root).map_err(|e| e.to_string())?;
+        let (library, problem) = match Library::open(&settings.library_root) {
+            Ok(library) => (library, None),
+            Err(_) => (
+                Library::open(fallback_root).map_err(|e| e.to_string())?,
+                Some(format!("Library folder {} is not available", settings.library_root.display())),
+            ),
+        };
         Ok(AppState {
             settings_path,
             settings: Mutex::new(settings),
             library: Mutex::new(library),
+            library_problem: Mutex::new(problem),
+            rolls: Mutex::new(()),
             frames: Mutex::new(HashMap::new()),
         })
     }
@@ -66,6 +88,11 @@ pub fn get_settings(state: &AppState) -> Settings {
     s
 }
 
+/// `Library folder <path> is not available` when the saved library folder could not be opened.
+pub fn library_problem(state: &AppState) -> Option<String> {
+    lock(&state.library_problem).clone()
+}
+
 pub fn set_tuning(state: &AppState, tuning: Tuning) -> Result<(), String> {
     let mut s = lock(&state.settings);
     s.tuning = tuning;
@@ -80,6 +107,7 @@ pub fn set_library_root(state: &AppState, path: PathBuf) -> Result<Settings, Str
         save(state, &s)?;
     }
     *lock(&state.library) = library;
+    *lock(&state.library_problem) = None;
     lock(&state.frames).clear();
     Ok(get_settings(state))
 }

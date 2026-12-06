@@ -22,6 +22,10 @@ pub const BARE_LIGHT: f64 = 0.95;
 pub const HOLE_ROW_FRACTION: f64 = 0.03;
 pub const HOLE_DEPTH: f64 = 0.30;
 pub const HOLE_MARGIN: f64 = 0.005;
+/// A pixel inside a 35mm quadrilateral is holder (the gate's glowing edge, or the holder beyond it)
+/// when both its luma and its blue-to-red ratio are at least this multiple of the quadrilateral's
+/// median: the film between the hole rows is orange, the holder and its glow are not.
+pub const HOLDER_RATIO: f64 = 1.25;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Detection {
@@ -166,7 +170,8 @@ const LEFT: usize = 3;
 /// Edge points of one side. Coordinates are pixel boundaries: pixel `i` spans `i..i + 1`.
 /// The base level is taken per side, from the bright pixels the side's scanlines cross, because
 /// the backlight and the film base are not even across a real scan.
-fn scan_side(luma: &[f64], m: &[bool], w: usize, b: [usize; 4], side: usize) -> Vec<Pt> {
+/// Also returns how many of the points are the box edge itself (no border-like pixel on the line).
+fn scan_side(luma: &[f64], m: &[bool], w: usize, b: [usize; 4], side: usize) -> (Vec<Pt>, usize) {
     let [x0, y0, x1, y1] = b;
     let horizontal = side == TOP || side == BOTTOM;
     let (a_lo, a_hi) = if horizontal { (x0, x1) } else { (y0, y1) };
@@ -194,11 +199,12 @@ fn scan_side(luma: &[f64], m: &[bool], w: usize, b: [usize; 4], side: usize) -> 
         }
     }
     if vals.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     vals.sort_by(|p, q| p.partial_cmp(q).unwrap());
     let base = vals[((BASE_PERCENTILE * (vals.len() - 1) as f64).floor() as usize).min(vals.len() - 1)];
     let mut pts = Vec::new();
+    let mut at_box = 0usize;
     for k in 0..SCANLINES {
         let a = line_at(k);
         let mut seen_border = false;
@@ -222,6 +228,7 @@ fn scan_side(luma: &[f64], m: &[bool], w: usize, b: [usize; 4], side: usize) -> 
         }
         let d = match (seen_border, found) {
             (false, _) => {
+                at_box += 1;
                 if forward {
                     d_lo as f64
                 } else {
@@ -240,7 +247,7 @@ fn scan_side(luma: &[f64], m: &[bool], w: usize, b: [usize; 4], side: usize) -> 
         let ac = a as f64 + 0.5;
         pts.push(if horizontal { [ac, d] } else { [d, ac] });
     }
-    pts
+    (pts, at_box)
 }
 
 /// A line `n . p = c` with unit normal `n`.
@@ -327,9 +334,9 @@ fn side_len(a: Pt, b: Pt) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
-/// Bare-light mask of the quadrilateral sampled into a rectangle, nearest pixel.
+/// A per-pixel test of the quadrilateral sampled into a rectangle, nearest pixel.
 /// Returns the rectangle size, the mask and the map from rectangle to working coordinates.
-fn sample_bare(work: &Work, q: &[Pt; 4]) -> (usize, usize, Vec<bool>, [f64; 8]) {
+fn sample_mask(work: &Work, q: &[Pt; 4], mut test: impl FnMut(usize, usize) -> bool) -> (usize, usize, Vec<bool>, [f64; 8]) {
     let rw = ((side_len(q[0], q[1]) + side_len(q[3], q[2])) / 2.0).round().max(1.0) as usize;
     let rh = ((side_len(q[0], q[3]) + side_len(q[1], q[2])) / 2.0).round().max(1.0) as usize;
     let (fw, fh) = (rw as f64, rh as f64);
@@ -340,7 +347,7 @@ fn sample_bare(work: &Work, q: &[Pt; 4]) -> (usize, usize, Vec<bool>, [f64; 8]) 
             let [x, y] = apply_homography(&hm, u as f64 + 0.5, v as f64 + 0.5);
             let xi = (x.floor().max(0.0) as usize).min(work.w - 1);
             let yi = (y.floor().max(0.0) as usize).min(work.h - 1);
-            mask[v * rw + u] = work.bare(xi, yi);
+            mask[v * rw + u] = test(xi, yi);
         }
     }
     (rw, rh, mask, hm)
@@ -357,17 +364,25 @@ fn trim_axis(fracs: &[f64]) -> (Option<f64>, Option<f64>) {
     (near, far)
 }
 
-fn sprocket_trim(work: &Work, q: [Pt; 4]) -> [Pt; 4] {
+/// Column fractions of a rectangle mask.
+fn column_fracs(rw: usize, rh: usize, mask: &[bool]) -> Vec<f64> {
+    (0..rw).map(|u| (0..rh).filter(|&v| mask[v * rw + u]).count() as f64 / rh as f64).collect()
+}
+
+/// The trimmed quadrilateral, and whether any bare light was inside the untrimmed one.
+fn sprocket_trim(work: &Work, q: [Pt; 4]) -> ([Pt; 4], bool) {
     let mut q = q;
+    let mut had_bare = false;
     for rows in [true, false] {
-        let (rw, rh, mask, hm) = sample_bare(work, &q);
+        let (rw, rh, mask, hm) = sample_mask(work, &q, |x, y| work.bare(x, y));
         if !mask.iter().any(|&b| b) {
             continue;
         }
+        had_bare = true;
         let fracs: Vec<f64> = if rows {
             (0..rh).map(|v| mask[v * rw..(v + 1) * rw].iter().filter(|&&b| b).count() as f64 / rw as f64).collect()
         } else {
-            (0..rw).map(|u| (0..rh).filter(|&v| mask[v * rw + u]).count() as f64 / rh as f64).collect()
+            column_fracs(rw, rh, &mask)
         };
         let n = fracs.len() as f64;
         let (near, far) = trim_axis(&fracs);
@@ -384,7 +399,112 @@ fn sprocket_trim(work: &Work, q: [Pt; 4]) -> [Pt; 4] {
             [p(a, 0.0), p(b, 0.0), p(b, fh), p(a, fh)]
         };
     }
-    q
+    (q, had_bare)
+}
+
+/// Positions (in rectangle units) of the new near and far edges past the holder columns that run
+/// in from each end: a run starts within `RUN` columns of the end and ends at the first gap of more
+/// than `RUN` columns, so a bright part of the picture further in does not count.
+fn trim_holder(fracs: &[f64]) -> (Option<f64>, Option<f64>) {
+    let n = fracs.len();
+    let depth = ((HOLE_DEPTH * n as f64).ceil() as usize).min(n);
+    let margin = HOLE_MARGIN * n as f64;
+    let walk = |order: Vec<usize>| -> Option<usize> {
+        let mut last: Option<usize> = None;
+        let mut gap = 0usize;
+        for col in order {
+            if fracs[col] >= HOLE_ROW_FRACTION {
+                last = Some(col);
+                gap = 0;
+            } else {
+                gap += 1;
+                if gap > RUN {
+                    break;
+                }
+            }
+        }
+        last
+    };
+    let near = walk((0..depth).collect()).map(|c| (c + 1) as f64 + margin);
+    let far = walk((n - depth..n).rev().collect()).map(|c| c as f64 - margin);
+    (near, far)
+}
+
+fn median(mut v: Vec<f64>) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(|p, q| p.partial_cmp(q).unwrap());
+    v[v.len() / 2]
+}
+
+/// Left and right of a 35mm strip whose lines met no border-like pixel: the side lies on the opening
+/// box edge, which is set by the bare light above and below the strip and can be past the film gate,
+/// leaving the holder and the gate's glowing edge inside. Each such side is made perpendicular to the
+/// top and bottom (so the quadrilateral is a rotated rectangle, starting at its inner corner so it
+/// stays inside the box), then moved inward past the run of columns from its end, within
+/// `HOLE_DEPTH`, that have at least `HOLE_ROW_FRACTION` holder pixels (see `HOLDER_RATIO` and
+/// `trim_holder`), as the hole rows are trimmed.
+fn side_trim(work: &Work, q: [Pt; 4], left: bool, right: bool) -> [Pt; 4] {
+    if !left && !right {
+        return q;
+    }
+    let [tl, tr, br, bl] = q;
+    let dir = [(tr[0] - tl[0]) + (br[0] - bl[0]), (tr[1] - tl[1]) + (br[1] - bl[1])];
+    let len = dir[0].hypot(dir[1]);
+    let (Some(top), Some(bottom)) = (Line::through(tl, tr), Line::through(bl, br)) else { return q };
+    if len < 1e-9 {
+        return q;
+    }
+    let u = [dir[0] / len, dir[1] / len];
+    let dot = |p: Pt| u[0] * p[0] + u[1] * p[1];
+    let mut lo = dot(tl).max(dot(bl));
+    let mut hi = dot(tr).min(dot(br));
+    if hi <= lo {
+        return q;
+    }
+    let corners = |lo: f64, hi: f64| -> Option<[Pt; 4]> {
+        let l = Line { n: u, c: lo };
+        let r = Line { n: u, c: hi };
+        let new = [top.intersect(&l)?, top.intersect(&r)?, bottom.intersect(&r)?, bottom.intersect(&l)?];
+        Some([
+            if left { new[0] } else { tl },
+            if right { new[1] } else { tr },
+            if right { new[2] } else { br },
+            if left { new[3] } else { bl },
+        ])
+    };
+    let Some(square) = corners(lo, hi) else { return q };
+    let blue_red = |x: usize, y: usize| {
+        let i = (y * work.w + x) * 3;
+        work.rgb[i + 2] / work.rgb[i].max(1e-6)
+    };
+    let (mut lumas, mut ratios) = (Vec::new(), Vec::new());
+    let _ = sample_mask(work, &square, |x, y| {
+        lumas.push(work.luma[y * work.w + x]);
+        ratios.push(blue_red(x, y));
+        true
+    });
+    let (l_ref, br_ref) = (median(lumas), median(ratios));
+    let (rw, rh, mask, _) = sample_mask(work, &square, |x, y| {
+        work.luma[y * work.w + x] >= HOLDER_RATIO * l_ref && blue_red(x, y) >= HOLDER_RATIO * br_ref && !work.bare(x, y)
+    });
+    let (near, far) = trim_holder(&column_fracs(rw, rh, &mask));
+    let (n, span, a) = (rw as f64, hi - lo, lo);
+    if left {
+        if let Some(near) = near {
+            lo = a + span * near / n;
+        }
+    }
+    if right {
+        if let Some(far) = far {
+            hi = a + span * far / n;
+        }
+    }
+    if hi <= lo {
+        return square;
+    }
+    corners(lo, hi).unwrap_or(square)
 }
 
 fn convex(q: &[Pt; 4]) -> bool {
@@ -472,14 +592,17 @@ fn detect_traced(img: &Image16) -> (Detection, [[f32; 2]; 4]) {
     let mut forced = false;
     let mut confidence = f64::INFINITY;
     let mut lines = [box_line(TOP); 4];
+    let mut on_box = [false; 4];
     for side in [TOP, RIGHT, BOTTOM, LEFT] {
-        let pts = scan_side(&work.luma, &m, w, b, side);
+        let (pts, at_box) = scan_side(&work.luma, &m, w, b, side);
         let fit = ransac(&pts);
         let inliers = fit.map_or(0, |(_, n)| n);
+        on_box[side] = 2 * at_box > pts.len();
         lines[side] = match fit {
             Some((line, n)) if n >= MIN_INLIERS => line,
             _ => {
                 forced = true;
+                on_box[side] = true;
                 box_line(side)
             }
         };
@@ -495,7 +618,8 @@ fn detect_traced(img: &Image16) -> (Detection, [[f32; 2]; 4]) {
         q[i] = [p[0].clamp(0.0, w as f64), p[1].clamp(0.0, h as f64)];
     }
     let untrimmed = normalized(&q, w, h);
-    let q = sprocket_trim(&work, q);
+    let (q, had_bare) = sprocket_trim(&work, q);
+    let q = if had_bare { side_trim(&work, q, on_box[LEFT], on_box[RIGHT]) } else { q };
     let corners = normalized(&q, w, h);
 
     let nq = corners.map(|p| [p[0] as f64, p[1] as f64]);
@@ -616,7 +740,20 @@ mod tests {
         inner_bottom: f64,
     }
 
+    /// Width in pixels of the holder glow on each side of the gate in `synthetic_strip_glow`.
+    const GLOW: f64 = 40.0;
+
     fn synthetic_strip(width: u32, height: u32, tilt_degrees: f64) -> Strip {
+        strip_scan(width, height, tilt_degrees, false)
+    }
+
+    /// A strip whose holder glows just outside the left and right of the gate, bright enough to join
+    /// the bright mask, so the opening box reaches past the gate.
+    fn synthetic_strip_glow(width: u32, height: u32, tilt_degrees: f64) -> Strip {
+        strip_scan(width, height, tilt_degrees, true)
+    }
+
+    fn strip_scan(width: u32, height: u32, tilt_degrees: f64, glow: bool) -> Strip {
         let o = opening(width, height, 0.10);
         let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
         let sh = 0.6 * (o[3] - o[1]);
@@ -624,6 +761,10 @@ mod tests {
         let row_bottom = sh / 2.0 - 0.08 * sh;
         let (s, c) = tilt_degrees.to_radians().sin_cos();
         let img = build(width, height, |x, y| {
+            let glowing = glow && y >= o[1] && y < o[3] && ((x >= o[0] - GLOW && x < o[0]) || (x >= o[2] && x < o[2] + GLOW));
+            if glowing {
+                return [0.80, 0.74, 0.62];
+            }
             if x < o[0] || x >= o[2] || y < o[1] || y >= o[3] {
                 return [0.35; 3];
             }
@@ -759,6 +900,55 @@ mod tests {
         let dy = (d.corners[1][1] - d.corners[0][1]) as f64 * 800.0;
         let angle = dy.atan2(dx).to_degrees().abs();
         assert!((1.5..=2.5).contains(&angle), "angle {angle}; {d:?}");
+    }
+
+    /// Pixels outside the gate (holder or its glow) inside the detected quadrilateral.
+    fn holder_inside(w: u32, h: u32, d: &Detection) -> usize {
+        let o = opening(w, h, 0.10);
+        let q = d.corners.map(|p| [p[0] as f64 * w as f64, p[1] as f64 * h as f64]);
+        let mut n = 0;
+        for y in 0..h {
+            for x in 0..w {
+                let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+                let outside = fx < o[0] || fx >= o[2] || fy < o[1] || fy >= o[3];
+                if outside && inside(&q, fx, fy) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    fn check_strip_glow(tilt: f64) {
+        let s = synthetic_strip_glow(1200, 800, tilt);
+        let d = detect_frame(&s.img);
+        assert_eq!(bare_inside(&s.img, &d), 0, "{d:?}");
+        assert_eq!(holder_inside(1200, 800, &d), 0, "{d:?}");
+        let q = d.corners.map(|p| [p[0] as f64 * 1200.0, p[1] as f64 * 800.0]);
+        // A rotated rectangle: each side meets the next at a right angle.
+        for i in 0..4 {
+            let (a, b, c) = (q[i], q[(i + 1) % 4], q[(i + 2) % 4]);
+            let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+            let cos = (u[0] * v[0] + u[1] * v[1]) / (u[0].hypot(u[1]) * v[0].hypot(v[1]));
+            assert!(cos.abs() < 0.01, "corner {} is not square: cos {cos}; {d:?}", (i + 1) % 4);
+        }
+        // Not trimmed far past the gate: the sides stay within 2% of the width of it.
+        for i in [0, 3] {
+            assert!(d.corners[i][0] as f64 <= 0.12, "left {d:?}");
+        }
+        for i in [1, 2] {
+            assert!(d.corners[i][0] as f64 >= 0.88, "right {d:?}");
+        }
+    }
+
+    #[test]
+    fn frame_strip_holder_glow() {
+        check_strip_glow(0.0);
+    }
+
+    #[test]
+    fn frame_strip_holder_glow_tilted() {
+        check_strip_glow(2.0);
     }
 
     #[test]
