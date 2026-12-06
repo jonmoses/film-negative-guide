@@ -159,6 +159,64 @@ describe("FrameStep", () => {
     for (const name of ["Re-detect", "Re-detect all", "Apply to all frames"]) expect(menuItem(name)).toBeInTheDocument();
   });
 
+  it("shows the Check rotation chip and filmstrip dot only for frames the detector was unsure of", async () => {
+    render(<FrameStep />);
+    expect(screen.queryByText("Check rotation")).toBeNull();
+    const strip = screen.getByRole("listbox", { name: "Frames" });
+    expect(within(strip).getAllByRole("img", { name: "Check rotation" })).toHaveLength(2);
+    expect(within(within(strip).getByRole("option", { name: "Frame 05" })).getByRole("img", { name: "Check rotation" })).toBeInTheDocument();
+    cleanup();
+    await open("roll-1", "f5");
+    render(<FrameStep />);
+    expect(within(screen.getByRole("toolbar", { name: "Frame tools" })).getByText("Check rotation")).toBeInTheDocument();
+  });
+
+  it("turning an unsure frame by hand makes it manual and clears the mark", async () => {
+    await open("roll-1", "f5");
+    const spy = vi.spyOn(mockApi, "setGeometry");
+    render(<FrameStep />);
+    click("⟲ 90°");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(spy.mock.calls[0][2]).toMatchObject({ rotation: 270, orientation: "manual" });
+    expect(screen.queryByText("Check rotation")).toBeNull();
+    expect(within(screen.getByRole("listbox", { name: "Frames" })).getAllByRole("img", { name: "Check rotation" })).toHaveLength(1);
+  });
+
+  it("Rotation is right marks the frame manual", async () => {
+    await open("roll-1", "f5");
+    const spy = vi.spyOn(mockApi, "setGeometry");
+    render(<FrameStep />);
+    openMore();
+    fireEvent.click(menuItem("Rotation is right"));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(spy.mock.calls[0][2]).toMatchObject({ rotation: 0, orientation: "manual" });
+    expect(screen.queryByText("Check rotation")).toBeNull();
+    openMore();
+    expect(menuItem("Rotation is right")).toBeDisabled();
+  });
+
+  it("Auto-rotate roll calls the command and shows the returned roll", async () => {
+    const spy = vi.spyOn(mockApi, "autoRotateRoll");
+    render(<FrameStep />);
+    openMore();
+    fireEvent.click(menuItem("Auto-rotate roll"));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1"));
+    // The mock detector is unsure of f3 and f10 and sure of the rest.
+    await waitFor(() => expect(useStore.getState().roll!.frames[4].geometry.orientation).toBe("auto"));
+    const marked = useStore.getState().roll!.frames.filter((f) => f.geometry.orientation === "unsure").map((f) => f.id);
+    expect(marked).toEqual(["f3", "f10"]);
+    const strip = screen.getByRole("listbox", { name: "Frames" });
+    expect(within(within(strip).getByRole("option", { name: "Frame 03" })).getByRole("img", { name: "Check rotation" })).toBeInTheDocument();
+  });
+
+  it("shows why Auto-rotate roll was refused", async () => {
+    vi.spyOn(mockApi, "autoRotateRoll").mockRejectedValue(new Error("An import is already running"));
+    render(<FrameStep />);
+    openMore();
+    fireEvent.click(menuItem("Auto-rotate roll"));
+    expect(await screen.findByText("An import is already running")).toBeInTheDocument();
+  });
+
   it("starts with Corners closed", () => {
     render(<FrameStep />);
     expect(screen.getByRole("button", { name: "Corners" })).toHaveAttribute("aria-expanded", "false");

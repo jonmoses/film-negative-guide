@@ -61,7 +61,7 @@ describe("Segmented", () => {
 describe("Filmstrip", () => {
   const frame = (id: string): Frame => ({
     id, file_name: `${id}.RAF`, width: 10, height: 10,
-    geometry: { corners: [[0, 0], [1, 0], [1, 1], [0, 1]], inset: 0, rotation: 0, flip_h: false, status: "auto", confidence: 1, straighten: 0, flip_v: false },
+    geometry: { corners: [[0, 0], [1, 0], [1, 1], [0, 1]], inset: 0, rotation: 0, flip_h: false, status: "auto", confidence: 1, straighten: 0, flip_v: false, orientation: "auto" },
     adjust: { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] },
     meta: null, exported_at: null,
   });

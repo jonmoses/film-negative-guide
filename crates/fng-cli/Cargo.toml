@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 fng-engine = { path = "../fng-engine" }
+fng-orient = { path = "../fng-orient" }
 clap = { version = "4", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 

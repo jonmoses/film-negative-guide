@@ -229,6 +229,7 @@ mod tests {
             assert_eq!(f.exported_at, None);
             assert_eq!(f.geometry.straighten, 0.0);
             assert!(!f.geometry.flip_v);
+            assert_eq!(f.geometry.orientation, fng_engine::Orientation::Unset);
             assert_eq!(f.adjust.exposure, 0.0);
             assert_eq!(f.adjust.black_trim, [0.0; 3]);
         }

@@ -12,8 +12,10 @@ use fng_engine::decode::{decode_file_sized, load_tiff16, make_proxy, save_tiff16
 use fng_engine::export::{encode, export_name, resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::detect_frame;
 use fng_engine::warp::{extract_frame, Interp};
-use fng_engine::{Adjust, ExportFormat, ExportPreset, FrameStatus, Geometry, Image16};
+use fng_engine::{Adjust, ExportFormat, ExportPreset, FrameStatus, Geometry, Image16, Orientation};
 use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollInfo, RollSummary};
+use fng_orient::decide;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub use crate::state::{
@@ -25,6 +27,8 @@ const PROXY_EDGE: u32 = 1600;
 const PREVIEW_QUALITY: u8 = 85;
 const IMPORT_THREADS: usize = 4;
 const EXPORT_THREADS: usize = 2;
+/// Long edge of the positive the orientation detector looks at.
+const ORIENT_EDGE: u32 = 768;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Progress {
@@ -224,6 +228,20 @@ fn detected_geometry(proxy: &Image16, keep: &Geometry) -> Geometry {
         confidence: d.confidence,
         straighten: keep.straighten,
         flip_v: keep.flip_v,
+        orientation: keep.orientation,
+    }
+}
+
+/// The rotation and orientation for a frame, judged on the positive of `extracted` (the proxy
+/// frame with rotation 0 and the frame's flips) with zero adjustments, at most 768 px, 8-bit.
+/// A confident verdict gives its turn and `Auto`; an unsure verdict or a detector error keeps
+/// `current` and gives `Unsure`.
+fn judge_orientation(state: &AppState, extracted: &Image16, analysis: &Analysis, current: u16) -> (u16, Orientation) {
+    let positive = resize_long_edge(&convert(extracted, analysis, &Adjust::default(), &state.tuning()), ORIENT_EDGE);
+    let rgb: Vec<u8> = positive.data.iter().map(|&v| ((v as u32 + 128) / 257) as u8).collect();
+    match (state.judge)(&rgb, positive.width, positive.height).map(|v| decide(&v)) {
+        Ok(Some(turn)) => (turn, Orientation::Auto),
+        Ok(None) | Err(_) => (current, Orientation::Unsure),
     }
 }
 
@@ -369,9 +387,13 @@ fn process_frames(
         let geometry = detected_geometry(&proxy, &base);
 
         emit(frame, "color", None, false, None);
+        let mut geometry = geometry;
         let extracted = Arc::new(extract_frame(&proxy, &geometry, Interp::Bilinear, None));
         let analysis = Arc::new(analyze_inner(&extracted, edge_percentile));
-        cache_frame(state, &frame.id, &geometry, edge_percentile, &extracted, &analysis);
+        (geometry.rotation, geometry.orientation) = judge_orientation(state, &extracted, &analysis, 0);
+        if geometry.rotation == 0 {
+            cache_frame(state, &frame.id, &geometry, edge_percentile, &extracted, &analysis);
+        }
 
         {
             let _rolls = lock(&state.rolls);
@@ -510,6 +532,7 @@ pub fn apply_geometry_to_roll(state: &AppState, roll_id: &str, from_frame_id: &s
             f.geometry.flip_v = src.flip_v;
             f.geometry.straighten = src.straighten;
             f.geometry.status = FrameStatus::Confirmed;
+            f.geometry.orientation = Orientation::Manual;
         }
         Ok(())
     })
@@ -528,6 +551,43 @@ pub fn redetect_frame(state: &AppState, roll_id: &str, frame_id: &str) -> Result
         Ok(())
     })?;
     geometry.ok_or_else(|| format!("not found: {frame_id}"))
+}
+
+/// Judges again which way up every processed frame of the roll is, except frames the
+/// photographer turned or confirmed (`Manual`). Refused while an import or an export runs, and
+/// holds the import slot while it runs. Each frame is judged on its stored proxy with rotation 0
+/// and its flips; an unsure verdict keeps the frame's rotation and marks it `Unsure`.
+pub fn auto_rotate_roll(state: &AppState, roll_id: &str) -> Result<Roll, String> {
+    let _running = start_job(&state.import_running, IMPORT_BUSY)?;
+    if state.export_running.load(Ordering::SeqCst) {
+        return Err("An export is running".to_string());
+    }
+    let lib = state.library();
+    let roll = lib.load_roll(roll_id).map_err(s)?;
+    let edge_percentile = state.tuning().edge_percentile;
+    let judged: Vec<(String, u16, Orientation)> = roll
+        .frames
+        .par_iter()
+        .filter(|f| f.width > 0 && f.geometry.orientation != Orientation::Manual)
+        .map(|f| {
+            let proxy = load_proxy(&lib, roll_id, f)?;
+            let upright = Geometry { rotation: 0, ..f.geometry.clone() };
+            let extracted = extract_frame(&proxy, &upright, Interp::Bilinear, None);
+            let analysis = analyze_inner(&extracted, edge_percentile);
+            let (rotation, orientation) = judge_orientation(state, &extracted, &analysis, f.geometry.rotation);
+            Ok((f.id.clone(), rotation, orientation))
+        })
+        .collect::<Result<_, String>>()?;
+    update_roll(state, roll_id, |roll| {
+        for (id, rotation, orientation) in judged {
+            // A frame turned by hand while the detector ran keeps the photographer's turn.
+            if let Some(f) = roll.frames.iter_mut().find(|f| f.id == id && f.geometry.orientation != Orientation::Manual) {
+                f.geometry.rotation = rotation;
+                f.geometry.orientation = orientation;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// `<stem>.<ext>` in `dir`, or `<stem>-2.<ext>`, `<stem>-3.<ext>`, ... when taken on disk or by `reserved`.

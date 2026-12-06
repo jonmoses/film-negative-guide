@@ -1,3 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/fng-engine", "crates/fng-library", "crates/fng-cli", "crates/fng-lr", "app/src-tauri"]
+members = ["crates/fng-engine", "crates/fng-library", "crates/fng-orient", "crates/fng-cli", "crates/fng-lr", "app/src-tauri"]
+
+# The orientation model (tract) is very slow unoptimized; dependencies build optimized in dev and test.
+[profile.dev.package."*"]
+opt-level = 2

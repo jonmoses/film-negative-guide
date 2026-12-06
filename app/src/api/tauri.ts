@@ -37,6 +37,7 @@ export const tauriApi: Api = {
   setGeometry: (rollId, frameId, geometry) => invoke("set_geometry", { rollId, frameId, geometry }),
   applyGeometryToRoll: (rollId, fromFrameId) => invoke("apply_geometry_to_roll", { rollId, fromFrameId }),
   redetectFrame: (rollId, frameId) => invoke("redetect_frame", { rollId, frameId }),
+  autoRotateRoll: (rollId) => invoke("auto_rotate_roll", { rollId }),
   setRollAdjust: (rollId, adjust) => invoke("set_roll_adjust", { rollId, adjust }),
   setFrameAdjust: (rollId, frameId, adjust) => invoke("set_frame_adjust", { rollId, frameId, adjust }),
   async renderPreview(rollId, frameId, maxEdge, override) {

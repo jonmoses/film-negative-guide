@@ -61,6 +61,8 @@ export default function FrameStep() {
   const [size, setSize] = useState<[number, number] | null>(null);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [job, setJob] = useState<{ fraction: number; eta: number | null } | null>(null);
+  const [rotating, setRotating] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const pending = useRef<PendingSave | null>(null);
   const liveBefore = useRef<Geometry | null>(null);
@@ -203,8 +205,30 @@ export default function FrameStep() {
     commit(`Corner ${CORNERS[i]}`, cornerDetail(next, i), next, f.geometry);
   };
 
+  // A turn by hand is the photographer's: auto-rotate never changes it again.
   const rotate = (delta: number) =>
-    edit("Rotate", (g) => ({ rotation: ((((g.rotation + delta) % 360) + 360) % 360) as Geometry["rotation"] }), (g) => `${g.rotation}°`);
+    edit(
+      "Rotate",
+      (g) => ({ rotation: ((((g.rotation + delta) % 360) + 360) % 360) as Geometry["rotation"], orientation: "manual" }),
+      (g) => `${g.rotation}°`,
+    );
+
+  const rotationIsRight = () => edit("Rotation is right", () => ({ orientation: "manual" }), (g) => `${g.rotation}°`);
+
+  const autoRotate = async () => {
+    if (!roll || rotating) return;
+    await flush();
+    setNotice(null);
+    setRotating(true);
+    try {
+      const out = await api.autoRotateRoll(roll.id);
+      if (useStore.getState().roll?.id === out.id) setRoll(out);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRotating(false);
+    }
+  };
 
   const go = (id: Id) => {
     setCorner(null);
@@ -355,6 +379,9 @@ export default function FrameStep() {
     { label: "Re-detect", hint: "D", onSelect: () => void redetect(), disabled: !ready },
     { label: "Re-detect all", onSelect: () => void redetectAll() },
     { label: "Apply to all frames", onSelect: () => void applyToAll(), disabled: !ready },
+    { kind: "separator" },
+    { label: "Auto-rotate roll", onSelect: () => void autoRotate(), disabled: rotating || !!job || done.length === 0 },
+    { label: "Rotation is right", onSelect: rotationIsRight, disabled: !ready || g?.orientation === "manual" },
     ...details.items,
   ];
 
@@ -374,6 +401,7 @@ export default function FrameStep() {
       <Toolbar label="Frame tools">
         <ZoomControls zoom={zoom} fit={fit ?? 1} onChange={setZoom} disabled={fit === null || !ready || showResult} />
         <ToggleButton pressed={showResult} onChange={setShowResult} hint="P">Show result</ToggleButton>
+        {ready && g?.orientation === "unsure" && <span className="fs-chip">Check rotation</span>}
         <span className="spacer" />
         <span className="mono dim">
           {counts.auto} auto · {counts.review} need review · {counts.confirmed} confirmed
@@ -404,6 +432,11 @@ export default function FrameStep() {
           </Section>
         </Panel>
         <div className="fs-center">
+          {(rotating || notice) && (
+            <div className="fs-banner" role="status">
+              <span>{rotating ? "Turning frames upright…" : notice}</span>
+            </div>
+          )}
           {waiting > 0 && (
             <div className="fs-banner" role="status">
               <span>{waiting} scans are not processed yet</span>
@@ -546,6 +579,7 @@ export default function FrameStep() {
         selectedId={frameId}
         selectedIds={selectedIds.length > 0 ? selectedIds : frameId ? [frameId] : []}
         kind="scan"
+        dot={(f) => (!isPending(f) && f.geometry.orientation === "unsure" ? "Check rotation" : null)}
         badge={(f) => {
           const s = statusOf(f);
           if (isPending(f)) return <b className="dim">pending</b>;
