@@ -87,6 +87,8 @@ interface MockState {
 let state: MockState;
 /** Bumped by resetMock so that jobs started before a reset stop quietly. */
 let generation = 0;
+/** The frame whose full-resolution data is loaded (the backend caches one). */
+let fullFrame: Id | null = null;
 
 function makeRoll(
   id: Id, name: string, film_stock: string, created_at: string, firstFrame: number, count: number, sessionStart: string,
@@ -97,6 +99,7 @@ function makeRoll(
 
 export function resetMock(): void {
   generation++;
+  fullFrame = null;
   // Oldest first: listRolls shows the newest roll first.
   const portra = makeRoll("roll-2", "Lisbon", "Kodak Portra 400", "2026-11-20T09:14:00Z", 12, 36, "2026-11-20T09:00:00Z");
   portra.frames.slice(0, 5).forEach((f, i) => (f.adjust = { ...zeroAdjust(), exposure: 0.25 * (i + 1), temperature: 6 }));
@@ -162,6 +165,38 @@ const settings = (): Settings => ({
 });
 
 const jpeg = () => new Blob([ONE_PIXEL_JPEG], { type: "image/jpeg" });
+
+/** How long the first full-resolution view of a frame takes; none under test. */
+const FULL_LOAD_MS = import.meta.env.MODE === "test" ? 0 : 1500;
+const PROXY_LONG_EDGE = 1600;
+
+/**
+ * A synthetic picture of the region `rect` of a `w` x `h` frame, as an SVG `outW` x `outH`: soft
+ * shapes, a coarse grid and fine lines one tenth of a percent apart, so zoom placement and the
+ * difference between proxy (blurred to its 1600 px) and full quality can be seen in a browser.
+ */
+function picture(w: number, h: number, rect: [number, number, number, number], outW: number, outH: number, opts: { proxy: boolean; negative: boolean; scan?: boolean }): Blob {
+  const vb = [rect[0] * w, rect[1] * h, rect[2] * w, rect[3] * h].map((v) => v.toFixed(2)).join(" ");
+  const blur = opts.proxy ? ((Math.max(w, h) / PROXY_LONG_EDGE) * 0.6).toFixed(2) : "0";
+  const sky = opts.negative ? ["#c98a5c", "#8a5a3a"] : ["#7fa6c9", "#e9d3a8"];
+  const ground = opts.negative ? "#6b4b3a" : "#4b6b3a";
+  const lines: string[] = [];
+  for (let i = 1; i < 24; i++) lines.push(`<line x1="${(i * w) / 24}" y1="0" x2="${(i * w) / 24}" y2="${h}"/>`);
+  for (let i = 1; i < 16; i++) lines.push(`<line x1="0" y1="${(i * h) / 16}" x2="${w}" y2="${(i * h) / 16}"/>`);
+  const fine: string[] = [];
+  for (let i = 0; i < 60; i++) fine.push(`<line x1="${w * 0.45 + i * w * 0.001}" y1="${h * 0.45}" x2="${w * 0.45 + i * w * 0.001}" y2="${h * 0.55}"/>`);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="${vb}" preserveAspectRatio="none">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
+<filter id="b" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${blur}"/></filter></defs>
+<g filter="${opts.proxy ? "url(#b)" : "none"}">
+<rect width="${w}" height="${h}" fill="${opts.scan ? "#d9a27a" : "url(#g)"}"/>
+<path d="M0 ${h * 0.7} Q ${w * 0.3} ${h * 0.55} ${w * 0.6} ${h * 0.68} T ${w} ${h * 0.62} V ${h} H 0 Z" fill="${ground}"/>
+<circle cx="${w * 0.72}" cy="${h * 0.28}" r="${h * 0.09}" fill="${opts.negative ? "#3a2a6a" : "#f6e7b0"}"/>
+<g stroke="rgba(0,0,0,.25)" stroke-width="${w / 2000}">${lines.join("")}</g>
+<g stroke="#222" stroke-width="${w / 4000}">${fine.join("")}</g>
+</g></svg>`;
+  return new Blob([svg], { type: "image/svg+xml" });
+}
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const stem = (name: string) => name.replace(/\.[^.]*$/, "");
 
@@ -292,8 +327,9 @@ export const mockApi: Api = {
     state.cancel[job] = true;
   },
   async getScanPreview(rollId, frameId) {
-    findFrame(rollId, frameId);
-    return jpeg();
+    const f = findFrame(rollId, frameId);
+    const k = PROXY_LONG_EDGE / Math.max(f.width, f.height, 1);
+    return picture(f.width, f.height, [0, 0, 1, 1], Math.round(f.width * k), Math.round(f.height * k), { proxy: false, negative: true, scan: true });
   },
   async setGeometry(rollId, frameId, geometry) {
     findFrame(rollId, frameId).geometry = clone(geometry);
@@ -319,9 +355,16 @@ export const mockApi: Api = {
     findFrame(rollId, frameId);
     return jpeg();
   },
-  async renderView(rollId, frameId) {
-    findFrame(rollId, frameId);
-    return jpeg();
+  async renderView(rollId, frameId, view) {
+    // As the backend: "proxy" is instant and soft past its 1600 px; "full" loads the frame's
+    // full-resolution data first (one frame is kept), then is sharp at any zoom.
+    const frame = findFrame(rollId, frameId);
+    if (view.source === "full" && fullFrame !== frameId) {
+      if (FULL_LOAD_MS > 0) await new Promise((r) => setTimeout(r, FULL_LOAD_MS));
+      fullFrame = frameId;
+    }
+    const [w, h] = frameSize(frame, frame.geometry);
+    return picture(w, h, view.rect, view.out_width, view.out_height, { proxy: view.source === "proxy", negative: view.mode === "negative" });
   },
   async probePixel(rollId, frameId, x, y) {
     const frame = findFrame(rollId, frameId);

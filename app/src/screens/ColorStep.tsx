@@ -4,11 +4,12 @@ import type { Adjust, AdjustOverride, AnalysisView, Frame, Id, Roll, Triple } fr
 import { useStore } from "../store";
 import {
   Filmstrip, Histogram, KeyValue, Menu, Panel, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton, Toolbar, TopBar,
-  sectionKey, type HistogramMode, type MenuItem,
+  ZoomControls, sectionKey, zoomKeys, type HistogramMode, type MenuItem,
 } from "../ui";
 import { formatBytes, formatShutter } from "../lib/format";
 import { latestOnly } from "../lib/latest";
 import { shortcutKey } from "../lib/shortcuts";
+import { percent } from "../lib/zoom";
 import Viewer, { type ViewMode, type Zoom } from "./color/Viewer";
 import { CHANNELS, PointsTable, type Point } from "./color/PointsTable";
 import TuningPanel from "./color/TuningPanel";
@@ -16,7 +17,6 @@ import { levelOf, withLevel } from "./color/levels";
 import "./color/color.css";
 
 type Scope = "roll" | "frame";
-type ZoomKey = "fit" | "0.5" | "1" | "2";
 type SliderKey = "exposure" | "vividness" | "brightness" | "temperature" | "tint";
 type Level = "whites" | "blacks";
 
@@ -25,11 +25,6 @@ const TRIM = 0.2;
 
 const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 
-const ZOOMS: { value: ZoomKey; label: string }[] = [
-  { value: "fit", label: "Fit" },
-  { value: "1", label: "100%" },
-];
-const ZOOM_LABELS: Record<ZoomKey, string> = { fit: "Fit", "0.5": "50%", "1": "100%", "2": "200%" };
 const SCOPE_TABS: { value: Scope; label: string }[] = [
   { value: "frame", label: "This frame" },
   { value: "roll", label: "Whole roll" },
@@ -55,7 +50,6 @@ const sameAdjust = (a: Adjust, b: Adjust) => JSON.stringify(a) === JSON.stringif
 const isDefault = (a: Adjust) => sameAdjust(a, ZERO);
 const signed = (v: number, decimals: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(decimals)}`;
 const scopeName = (s: Scope) => (s === "roll" ? "Roll" : "Frame");
-const zoomOf = (z: ZoomKey): Zoom => (z === "fit" ? "fit" : (Number(z) as 0.5 | 1 | 2));
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 function formatTaken(iso: string | null | undefined): string {
@@ -132,7 +126,10 @@ export default function ColorStep() {
 
   // Each visit to the Color screen starts on This frame.
   const [mode, setMode] = useState<Scope>("frame");
-  const [zoom, setZoom] = useState<ZoomKey>("fit");
+  const [zoom, setZoom] = useState<Zoom>("fit");
+  const [fit, setFit] = useState<number | null>(null);
+  // Full quality: off each time the Color screen opens, kept while moving between frames.
+  const [full, setFull] = useState(false);
   const [view, setView] = useState<ViewMode>("positive");
   const [holdNegative, setHoldNegative] = useState(false);
   const [clipping, setClipping] = useState(false);
@@ -386,11 +383,14 @@ export default function ColorStep() {
   }, [roll?.id, frameId, ready, overrideKey, JSON.stringify(roll?.adjust ?? null), JSON.stringify(frame?.adjust ?? null), JSON.stringify(settings?.tuning ?? null), refresh]);
 
   // Keys.
+  const zoomRef = useRef({ zoom, fit });
+  zoomRef.current = { zoom, fit };
   const keys: Record<string, () => void> = {
     ArrowLeft: () => step(-1),
     ArrowRight: () => step(1),
     "\\": () => setHoldNegative(true),
-    z: () => setZoom((z) => (z === "fit" ? "1" : "fit")),
+    ...zoomKeys(() => zoomRef.current, setZoom),
+    q: () => setFull((v) => !v),
     j: () => setClipping((v) => !v),
     g: () => setGrid((v) => !v),
     i: () => setReadout((v) => !v),
@@ -449,7 +449,7 @@ export default function ColorStep() {
   const status = frame ? statusOf(frame) : null;
   const g = frame?.geometry;
   const tuning = settings?.tuning;
-  const zoomLabel = ZOOM_LABELS[zoom];
+  const zoomLabel = zoom === "fit" ? `Fit${fit === null ? "" : ` · ${percent(fit)}`}` : percent(zoom);
 
   const renderSlider = (s: SliderDef) => (
     <Slider
@@ -473,7 +473,6 @@ export default function ColorStep() {
     { kind: "toggle", label: "Grid", hint: "G", checked: grid, onSelect: () => setGrid((v) => !v) },
     { kind: "toggle", label: "Pixel readout", hint: "I", checked: readout, onSelect: () => setReadout((v) => !v) },
     { kind: "toggle", label: "Show negative", hint: "N", checked: view === "negative", onSelect: () => setView((v) => (v === "negative" ? "positive" : "negative")) },
-    { kind: "toggle", label: "Zoom to 200%", checked: zoom === "2", onSelect: () => setZoom((z) => (z === "2" ? "fit" : "2")) },
     { kind: "separator" },
     { label: "Copy settings", hint: "⌘C", onSelect: copy, disabled: !frame },
     { label: "Paste settings", hint: "⌘V", onSelect: paste, disabled: !frame || !clipboard },
@@ -497,7 +496,8 @@ export default function ColorStep() {
         }
       />
       <Toolbar label="Color tools">
-        <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
+        <ZoomControls zoom={zoom} fit={fit ?? 1} onChange={setZoom} disabled={fit === null || !ready} />
+        <ToggleButton pressed={full} onChange={setFull} hint="Q">Full quality</ToggleButton>
         <ToggleButton pressed={view === "split"} onChange={(on) => setView(on ? "split" : "positive")}>Before / After</ToggleButton>
         <span className="spacer" />
         <span className="mono dim cs-file">{frame?.file_name ?? ""}</span>
@@ -518,7 +518,11 @@ export default function ColorStep() {
               frameId={frame.id}
               override={override}
               version={JSON.stringify([roll.adjust, frame.adjust, settings?.tuning ?? null, refresh])}
-              zoom={zoomOf(zoom)}
+              zoom={zoom}
+              onZoom={setZoom}
+              onFit={setFit}
+              full={full}
+              onLoadFull={() => setFull(true)}
               mode={holdNegative ? "negative" : view}
               clipping={clipping}
               grid={grid}
@@ -660,8 +664,9 @@ export default function ColorStep() {
           `Clip rule: ${tuning?.clip_rule ?? "—"}`,
           `Edge percentile ${tuning ? tuning.edge_percentile.toFixed(2) : "—"}`,
           `Render ${renderMs ?? "—"} ms`,
+          full ? "Preview: full quality" : "Preview: fast",
         ]}
-        right={["← → frame", "\\ before/after", "Z zoom", "⇧ drag = fine", "double-click = reset"]}
+        right={["← → frame", "\\ before/after", "Z zoom", "Q full quality", "⇧ drag = fine", "double-click = reset"]}
       />
     </div>
   );
