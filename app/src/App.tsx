@@ -28,7 +28,10 @@ export function LightsOnApp() {
   const light = whiteLight && STEPS.includes(screen) ? "white" : "safe";
   return (
     <div className="app-root" data-light={light}>
-      <ScreenView screen={screen} />
+      <div className="titlebar" data-tauri-drag-region>Film Negative Guide</div>
+      <div className="app-screen">
+        <ScreenView screen={screen} />
+      </div>
     </div>
   );
 }

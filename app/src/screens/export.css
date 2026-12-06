@@ -1,5 +1,5 @@
 /* Export step. Values follow the Export section of docs/design/lights-on-pro.html. */
-.xs { display: flex; flex-direction: column; height: 100vh; min-height: 0; background: var(--bg); color: var(--ink); }
+.xs { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); }
 .xs .pill { font: 400 10.5px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: #c98b7e; background: none; border: 1px solid var(--edge); padding: 5px 12px; border-radius: 20px; cursor: pointer; }
 .xs .warn { color: var(--warn); }
 .xs-body { flex: 1; min-height: 0; display: flex; }

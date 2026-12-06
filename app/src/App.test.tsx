@@ -24,6 +24,15 @@ describe("App", () => {
     expect(root()).toHaveAttribute("data-light", "white");
   });
 
+  it("has a window title bar above every screen that drags the window", async () => {
+    const { container } = render(<App />);
+    await screen.findByText("Gold 200 Test");
+    const bar = container.querySelector(".titlebar") as HTMLElement;
+    expect(bar).toHaveTextContent("Film Negative Guide");
+    expect(bar).toHaveAttribute("data-tauri-drag-region");
+    expect(container.firstElementChild?.firstElementChild).toBe(bar);
+  });
+
   it("marks Library safe", async () => {
     const { container } = render(<App />);
     await screen.findByText("Gold 200 Test");

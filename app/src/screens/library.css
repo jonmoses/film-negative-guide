@@ -11,9 +11,11 @@
 .lib-card { all: unset; cursor: pointer; display: block; transition: transform 0.3s cubic-bezier(0.2, 1.6, 0.4, 1); }
 .lib-card:hover { transform: translateY(-0.4em); }
 .lib-card:focus-visible .lib-mat { box-shadow: 0 1em 2em rgba(0, 0, 0, 0.75), 0 0 0 0.14em var(--red), 0 0 2em rgba(255, 74, 42, 0.5); }
-.lib-mat { background: var(--paper); padding: 0.5em; box-shadow: 0 1em 2em rgba(0, 0, 0, 0.75); display: grid; grid-template-columns: 2fr 1fr; gap: 0.25em; min-height: 8em; }
-.lib-mat .thm { width: 100%; height: 100%; aspect-ratio: 1; object-fit: cover; }
-.lib-mat > div { display: grid; gap: 0.25em; }
+.lib-mat { background: var(--paper); padding: 0.5em; box-shadow: 0 1em 2em rgba(0, 0, 0, 0.75); display: grid; grid-template-columns: 2fr 1fr; gap: 0.25em; aspect-ratio: 3 / 2; overflow: hidden; }
+.lib-mat > * { min-width: 0; min-height: 0; }
+.lib-mat .thm { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.lib-mat > div { display: grid; grid-template-rows: 1fr 1fr; gap: 0.25em; }
+.lib-mat > .thm:only-child { grid-column: 1 / -1; }
 .lib-name { margin: 0.55em 0 0.2em; font: italic 600 1.3em/1.1 Fraunces, serif; }
 .lib-meta { font: 400 0.76em/1.5 "IBM Plex Mono", monospace; color: var(--dim); }
 .lib-card .pb { height: 0.22em; margin-top: 0.4em; }

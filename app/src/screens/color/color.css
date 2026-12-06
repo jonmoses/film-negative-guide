@@ -1,5 +1,5 @@
 /* Color step. Values follow the Color section of docs/design/lights-on-pro.html. */
-.cs { display: flex; flex-direction: column; height: 100vh; min-height: 0; background: var(--bg); color: var(--ink); }
+.cs { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); }
 .cs .pill { font: 400 10.5px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: #c98b7e; background: none; border: 1px solid var(--edge); padding: 5px 12px; border-radius: 20px; white-space: nowrap; cursor: pointer; }
 .cs .pill:hover { border-color: var(--deep); }
 .cs .ok { color: var(--ok); }
