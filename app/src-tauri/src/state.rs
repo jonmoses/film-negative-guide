@@ -12,6 +12,16 @@ use fng_library::{Library, Settings};
 /// The cache holds at most this many frames; it is cleared when full.
 pub const CACHE_LIMIT: usize = 64;
 
+/// The thumbnail cache is cleared when it reaches this many entries.
+pub const THUMB_LIMIT: usize = 512;
+
+/// A frame extracted from the Full decode with `geometry`, kept for `source: "full"` views.
+pub struct FullFrame {
+    pub frame_id: String,
+    pub geometry: Geometry,
+    pub frame: Arc<Image16>,
+}
+
 /// A proxy frame extracted with `geometry`, and its analysis.
 pub struct CachedFrame {
     pub geometry: Geometry,
@@ -31,6 +41,10 @@ pub struct AppState {
     /// lose an update.
     pub rolls: Mutex<()>,
     pub frames: Mutex<HashMap<String, CachedFrame>>,
+    /// The last frame extracted from a Full decode; one at a time.
+    pub full: Mutex<Option<FullFrame>>,
+    /// Thumbnail JPEGs by frame id, kind and a hash of what they depend on.
+    pub thumbs: Mutex<HashMap<String, Arc<Vec<u8>>>>,
     /// Set by `cancel_job("import")`; the import and resume pipelines clear it when they start.
     pub cancel_import: AtomicBool,
     /// Set by `cancel_job("export")`; the export pipeline clears it when it starts.
@@ -67,6 +81,8 @@ impl AppState {
             library_problem: Mutex::new(problem),
             rolls: Mutex::new(()),
             frames: Mutex::new(HashMap::new()),
+            full: Mutex::new(None),
+            thumbs: Mutex::new(HashMap::new()),
             cancel_import: AtomicBool::new(false),
             cancel_export: AtomicBool::new(false),
         })
@@ -127,6 +143,8 @@ pub fn set_library_root(state: &AppState, path: PathBuf) -> Result<Settings, Str
     *lock(&state.library) = library;
     *lock(&state.library_problem) = None;
     lock(&state.frames).clear();
+    *lock(&state.full) = None;
+    lock(&state.thumbs).clear();
     Ok(get_settings(state))
 }
 

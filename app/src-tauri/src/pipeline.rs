@@ -6,15 +6,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use fng_engine::analyze::{analyze, Analysis};
+use fng_engine::analyze::{analyze, clip_shares, Analysis};
 use fng_engine::convert::{convert, levels};
-use fng_engine::decode::{decode_file, decode_file_sized, load_tiff16, make_proxy, save_tiff16, scan_info, RawSize};
-use fng_engine::export::{encode, resize_long_edge, to_jpeg_bytes};
+use fng_engine::decode::{decode_file_sized, load_tiff16, make_proxy, save_tiff16, scan_info, RawSize};
+use fng_engine::export::{encode, export_name, resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::detect_frame;
 use fng_engine::warp::{extract_frame, Interp};
 use fng_engine::{Adjust, ExportFormat, ExportPreset, FrameStatus, Geometry, Image16};
 use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollSummary};
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub use crate::state::{
@@ -107,26 +106,6 @@ impl ProgressClock {
     }
 }
 
-impl Progress {
-    /// A finished-frame event: `fraction = done / total`, `stage = "done"`.
-    fn finished(job: &str, roll_id: &str, file_name: &str, done: usize, total: usize, started: Instant) -> Progress {
-        Progress {
-            job: job.to_string(),
-            roll_id: roll_id.to_string(),
-            frame_id: None,
-            file_name: file_name.to_string(),
-            stage: "done".to_string(),
-            status: None,
-            done,
-            total,
-            fraction: if total == 0 { 1.0 } else { done as f32 / total as f32 },
-            elapsed_ms: started.elapsed().as_millis() as u64,
-            eta_ms: None,
-            frame_ms: None,
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct AdjustOverride {
     #[serde(default)]
@@ -143,6 +122,12 @@ pub struct AnalysisView {
     pub hi: [f32; 3],
     pub black: [f32; 3],
     pub white: [f32; 3],
+    /// Levels with the trims of the effective adjust set to zero.
+    pub auto_black: [f32; 3],
+    pub auto_white: [f32; 3],
+    /// Clipped percentages per channel, 0..100.
+    pub clip_low: [f32; 3],
+    pub clip_high: [f32; 3],
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -153,15 +138,11 @@ pub struct ExportOutcome {
     pub canceled: bool,
 }
 
-fn s<E: ToString>(e: E) -> String {
+pub(crate) fn s<E: ToString>(e: E) -> String {
     e.to_string()
 }
 
-fn pool(threads: usize) -> Result<rayon::ThreadPool, String> {
-    rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(s)
-}
-
-fn find_frame<'a>(roll: &'a Roll, frame_id: &str) -> Result<&'a Frame, String> {
+pub(crate) fn find_frame<'a>(roll: &'a Roll, frame_id: &str) -> Result<&'a Frame, String> {
     roll.frames.iter().find(|f| f.id == frame_id).ok_or_else(|| format!("not found: {frame_id}"))
 }
 
@@ -169,7 +150,7 @@ fn find_frame_mut<'a>(roll: &'a mut Roll, frame_id: &str) -> Result<&'a mut Fram
     roll.frames.iter_mut().find(|f| f.id == frame_id).ok_or_else(|| format!("not found: {frame_id}"))
 }
 
-fn effective_adjust(roll: &Roll, frame: &Frame, ov: Option<&AdjustOverride>) -> Adjust {
+pub(crate) fn effective_adjust(roll: &Roll, frame: &Frame, ov: Option<&AdjustOverride>) -> Adjust {
     let roll_adjust = ov.and_then(|o| o.roll_adjust).unwrap_or(roll.adjust);
     let frame_adjust = ov.and_then(|o| o.frame_adjust).unwrap_or(frame.adjust);
     roll_adjust.combined(&frame_adjust)
@@ -185,7 +166,7 @@ fn build_proxy(lib: &Library, roll_id: &str, frame: &Frame) -> Result<Image16, S
 }
 
 /// The frame's proxy, rebuilt from the original when the file is missing.
-fn load_proxy(lib: &Library, roll_id: &str, frame: &Frame) -> Result<Image16, String> {
+pub(crate) fn load_proxy(lib: &Library, roll_id: &str, frame: &Frame) -> Result<Image16, String> {
     let path = lib.proxy_path(roll_id, &frame.id);
     if !path.exists() {
         return build_proxy(lib, roll_id, frame);
@@ -195,7 +176,7 @@ fn load_proxy(lib: &Library, roll_id: &str, frame: &Frame) -> Result<Image16, St
 
 /// The proxy frame extracted with the frame's geometry and its analysis, from the cache when
 /// the cached geometry and edge percentile are current and the proxy file still exists.
-fn cached_frame(state: &AppState, roll_id: &str, frame: &Frame) -> Result<(Arc<Image16>, Arc<Analysis>), String> {
+pub(crate) fn cached_frame(state: &AppState, roll_id: &str, frame: &Frame) -> Result<(Arc<Image16>, Arc<Analysis>), String> {
     let lib = state.library();
     let edge_percentile = state.tuning().edge_percentile;
     let proxy_exists = lib.proxy_path(roll_id, &frame.id).exists();
@@ -464,13 +445,20 @@ pub fn analysis_view(
     let frame = find_frame(&roll, frame_id)?;
     let adjust = effective_adjust(&roll, frame, override_);
     let (_, a) = cached_frame(state, roll_id, frame)?;
-    let l = levels(&a, &adjust, &state.tuning());
+    let tuning = state.tuning();
+    let l = levels(&a, &adjust, &tuning);
+    let auto = levels(&a, &Adjust { black_trim: [0.0; 3], white_trim: [0.0; 3], ..adjust }, &tuning);
+    let (clip_low, clip_high) = clip_shares(&a, &l, &adjust);
     Ok(AnalysisView {
         hist: [reduce_hist(&a.hist[0]), reduce_hist(&a.hist[1]), reduce_hist(&a.hist[2])],
         lo: a.lo,
         hi: a.hi,
         black: l.black,
         white: l.white,
+        auto_black: auto.black,
+        auto_white: auto.white,
+        clip_low,
+        clip_high,
     })
 }
 
@@ -554,49 +542,122 @@ pub fn export_pipeline(
     dest_dir: Option<PathBuf>,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ExportOutcome, String> {
-    let started = Instant::now();
+    export_pipeline_threads(state, roll_id, frame_ids, preset, dest_dir, EXPORT_THREADS, on_progress)
+}
+
+/// `export_pipeline` on `threads` worker threads; tests use it to force one thread.
+#[doc(hidden)]
+pub fn export_pipeline_threads(
+    state: &AppState,
+    roll_id: &str,
+    frame_ids: &[String],
+    preset: &ExportPreset,
+    dest_dir: Option<PathBuf>,
+    threads: usize,
+    on_progress: impl Fn(Progress) + Sync,
+) -> Result<ExportOutcome, String> {
+    state.cancel_export.store(false, Ordering::SeqCst);
     let lib = state.library();
     let roll = lib.load_roll(roll_id).map_err(s)?;
     let dest = match dest_dir {
         Some(d) => d,
         None => lib.export_dir(roll_id, &preset.name).map_err(s)?,
     };
-    std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     let ext = match preset.format {
         ExportFormat::Jpeg => "jpg",
         ExportFormat::Tiff => "tif",
     };
-    let mut reserved = HashSet::new();
     let mut jobs = Vec::new();
     for id in frame_ids {
         let frame = find_frame(&roll, id)?;
+        if frame.width == 0 {
+            return Err(format!("{}: not processed yet", frame.file_name));
+        }
+        let index = roll.frames.iter().position(|f| f.id == frame.id).unwrap_or(0) + 1;
         let stem = Path::new(&frame.file_name).file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let name = unique_export_name(&dest, &stem, ext, &reserved);
-        reserved.insert(name.clone());
-        jobs.push((frame, name));
+        jobs.push((frame, export_name(&preset.naming, &roll.name, index, &stem)));
     }
+    std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    let mut reserved = HashSet::new();
+    let jobs: Vec<(&Frame, String)> = jobs
+        .into_iter()
+        .map(|(frame, stem)| {
+            let name = unique_export_name(&dest, &stem, ext, &reserved);
+            reserved.insert(name.clone());
+            (frame, name)
+        })
+        .collect();
+
     let tuning = state.tuning();
-    let total = jobs.len();
-    let done = AtomicUsize::new(0);
-    let results: Vec<Result<String, String>> = pool(EXPORT_THREADS)?.install(|| {
-        jobs.par_iter()
-            .map(|(frame, name)| {
-                let result = (|| {
-                    let (_, analysis) = cached_frame(state, roll_id, frame)?;
-                    let original = lib.original_path(roll_id, frame).map_err(s)?;
-                    let full = decode_file(&original).map_err(s)?;
-                    let extracted = extract_frame(&full, &frame.geometry, Interp::Bicubic, None);
-                    let positive = convert(&extracted, &analysis, &effective_adjust(&roll, frame, None), &tuning);
-                    encode(&positive, preset, &dest.join(name)).map_err(s)?;
-                    Ok(name.clone())
-                })()
-                .map_err(|e: String| format!("{}: {e}", frame.file_name));
-                let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                on_progress(Progress::finished("export", roll_id, &frame.file_name, n, total, started));
-                result
-            })
-            .collect()
+    let clock = ProgressClock::new("export", roll_id, jobs.len());
+    let next = AtomicUsize::new(0);
+    // Holds the done count; events are built and sent under it so `fraction` never decreases.
+    let done = Mutex::new(0usize);
+    let written: Mutex<Vec<Option<String>>> = Mutex::new(vec![None; jobs.len()]);
+    let canceled = Mutex::new(false);
+    let error: Mutex<Option<String>> = Mutex::new(None);
+
+    let emit = |frame: &Frame, stage: &str, finished: bool, frame_ms: Option<u64>| {
+        let mut n = lock(&done);
+        if finished {
+            *n += 1;
+        }
+        on_progress(clock.event((Some(&frame.id), &frame.file_name), stage, None, 0, *n, frame_ms));
+    };
+
+    let one = |frame: &Frame, name: &str| -> Result<(), String> {
+        let started = Instant::now();
+        emit(frame, "reading", false, None);
+        let (_, analysis) = cached_frame(state, roll_id, frame)?;
+        let original = lib.original_path(roll_id, frame).map_err(s)?;
+        let full = decode_file_sized(&original, RawSize::Full).map_err(s)?;
+        let extracted = extract_frame(&full, &frame.geometry, Interp::Bicubic, None);
+        drop(full);
+        let positive = convert(&extracted, &analysis, &effective_adjust(&roll, frame, None), &tuning);
+        drop(extracted);
+        emit(frame, "writing", false, None);
+        encode(&positive, preset, &dest.join(name)).map_err(s)?;
+        emit(frame, "done", true, Some(started.elapsed().as_millis() as u64));
+        Ok(())
+    };
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads.max(1).min(jobs.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some((frame, name)) = jobs.get(i) else { break };
+                    if state.cancel_export.load(Ordering::SeqCst) {
+                        *lock(&canceled) = true;
+                        continue;
+                    }
+                    match one(frame, name) {
+                        Ok(()) => lock(&written)[i] = Some(name.clone()),
+                        Err(e) => {
+                            lock(&error).get_or_insert(format!("{}: {e}", frame.file_name));
+                        }
+                    }
+                }
+            });
+        }
     });
-    let files = results.into_iter().collect::<Result<Vec<_>, _>>()?;
-    Ok(ExportOutcome { dest_dir: dest.to_string_lossy().into_owned(), files, canceled: false })
+
+    let written = written.into_inner().unwrap_or_else(|e| e.into_inner());
+    let written_ids: HashSet<&str> =
+        jobs.iter().zip(&written).filter(|(_, w)| w.is_some()).map(|((f, _), _)| f.id.as_str()).collect();
+    if !written_ids.is_empty() {
+        let now = chrono::Utc::now().to_rfc3339();
+        let _rolls = lock(&state.rolls);
+        let mut saved = lib.load_roll(roll_id).map_err(s)?;
+        for f in saved.frames.iter_mut().filter(|f| written_ids.contains(f.id.as_str())) {
+            f.exported_at = Some(now.clone());
+        }
+        lib.save_roll(&saved).map_err(s)?;
+    }
+    if let Some(e) = error.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(e);
+    }
+    let canceled = canceled.into_inner().unwrap_or_else(|e| e.into_inner());
+    let files = written.into_iter().flatten().collect();
+    Ok(ExportOutcome { dest_dir: dest.to_string_lossy().into_owned(), files, canceled })
 }

@@ -307,8 +307,12 @@ fn export_social_media_never_overwrites() {
     let rid = r.roll.id.clone();
     let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
     let count = Mutex::new(0);
-    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| *count.lock().unwrap() += 1)
-        .unwrap();
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |p| {
+        if p.stage == "done" {
+            *count.lock().unwrap() += 1
+        }
+    })
+    .unwrap();
     assert_eq!(*count.lock().unwrap(), 2);
     let dest = env.lib_root().join("Rolls").join("T").join("Exports").join("Social Media");
     assert_eq!(PathBuf::from(&out.dest_dir), dest);
@@ -469,4 +473,67 @@ fn unavailable_library_root_falls_back() {
     let other = dir.path().join("other");
     set_library_root(&state, other).unwrap();
     assert_eq!(library_problem(&state), None);
+}
+
+#[test]
+fn export_naming_stages_and_exported_at() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let first = r.roll.frames[0].clone();
+    let mut p = preset("Highest Quality");
+    p.naming = "{roll}-{frame}".into();
+    let events = Mutex::new(Vec::new());
+    let out = export_pipeline(&env.state, &rid, &[first.id.clone()], &p, None, |e| events.lock().unwrap().push(e)).unwrap();
+    assert!(!out.canceled);
+    assert_eq!(out.files, vec!["T-01.tif".to_string()]);
+    assert!(Path::new(&out.dest_dir).join("T-01.tif").exists());
+    let events = events.into_inner().unwrap();
+    assert_eq!(events.iter().map(|e| e.stage.as_str()).collect::<Vec<_>>(), vec!["reading", "writing", "done"]);
+    for e in &events {
+        assert_eq!((e.job.as_str(), e.total), ("export", 1));
+        assert_eq!(e.frame_id.as_deref(), Some(first.id.as_str()));
+    }
+    assert!(events[2].frame_ms.is_some());
+    assert_eq!(events[2].fraction, 1.0);
+    let roll = roll_json(&env);
+    let saved = roll.frames.iter().find(|f| f.id == first.id).unwrap();
+    let at = saved.exported_at.clone().expect("exported_at set");
+    assert!(chrono::DateTime::parse_from_rfc3339(&at).is_ok(), "{at}");
+    assert!(roll.frames.iter().filter(|f| f.id != first.id).all(|f| f.exported_at.is_none()));
+}
+
+#[test]
+fn export_cancel_at_first_done() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let out = export_pipeline_threads(&env.state, &rid, &ids, &preset("Social Media"), None, 1, |p| {
+        if p.stage == "done" {
+            cancel_job(&env.state, "export").unwrap();
+        }
+    })
+    .unwrap();
+    assert!(out.canceled);
+    assert_eq!(out.files.len(), 1);
+    assert_eq!(sorted_dir(Path::new(&out.dest_dir)).len(), 1);
+    let roll = roll_json(&env);
+    assert_eq!(roll.frames.iter().filter(|f| f.exported_at.is_some()).count(), 1);
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}).unwrap();
+    assert!(!again.canceled);
+    assert_eq!(again.files.len(), 2);
+}
+
+#[test]
+fn export_pending_frame_is_an_error() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let mut roll = roll_json(&env);
+    roll.frames[0].width = 0;
+    fng_library::Library::open(&env.lib_root()).unwrap().save_roll(&roll).unwrap();
+    let err = export_pipeline(&env.state, &rid, &[roll.frames[0].id.clone()], &preset("Social Media"), None, |_| {})
+        .unwrap_err();
+    assert_eq!(err, format!("{}: not processed yet", roll.frames[0].file_name));
 }
