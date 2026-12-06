@@ -133,12 +133,47 @@ fn rotate_cw(img: &Image16) -> Image16 {
     Image16 { width: img.height, height: img.width, data }
 }
 
-pub fn extract_frame(img: &Image16, geom: &Geometry, interp: Interp, max_long_edge: Option<u32>) -> Image16 {
-    let sx = (img.width as f64 - 1.0).max(0.0);
-    let sy = (img.height as f64 - 1.0).max(0.0);
+fn flip_v(img: &Image16) -> Image16 {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let mut data = vec![0u16; w * h * 3];
+    for y in 0..h {
+        let s = y * w * 3;
+        let d = (h - 1 - y) * w * 3;
+        data[d..d + w * 3].copy_from_slice(&img.data[s..s + w * 3]);
+    }
+    Image16 { width: img.width, height: img.height, data }
+}
+
+/// Rotates the corners by `degrees` about the quad's centroid, in pixel space of a `width` x `height` scan.
+pub fn straightened_corners(corners: [[f32; 2]; 4], width: u32, height: u32, degrees: f32) -> [[f32; 2]; 4] {
+    if degrees == 0.0 {
+        return corners;
+    }
+    let (w, h) = (width.max(1) as f64, height.max(1) as f64);
+    let p = corners.map(|q| [q[0] as f64 * w, q[1] as f64 * h]);
+    let cx = p.iter().map(|q| q[0]).sum::<f64>() / 4.0;
+    let cy = p.iter().map(|q| q[1]).sum::<f64>() / 4.0;
+    let (sin, cos) = (degrees as f64).to_radians().sin_cos();
+    p.map(|q| {
+        let (dx, dy) = (q[0] - cx, q[1] - cy);
+        let x = cx + dx * cos + dy * sin;
+        let y = cy - dx * sin + dy * cos;
+        [(x / w) as f32, (y / h) as f32]
+    })
+}
+
+/// Source quad in pixels (after straighten and inset) and the unrotated output size.
+fn quad_and_size(width: u32, height: u32, geom: &Geometry) -> ([[f64; 2]; 4], f64, f64) {
+    let corners = if geom.straighten != 0.0 {
+        straightened_corners(geom.corners, width, height, geom.straighten)
+    } else {
+        geom.corners
+    };
+    let sx = (width as f64 - 1.0).max(0.0);
+    let sy = (height as f64 - 1.0).max(0.0);
     let mut p = [[0.0f64; 2]; 4];
     for i in 0..4 {
-        p[i] = [geom.corners[i][0] as f64 * sx, geom.corners[i][1] as f64 * sy];
+        p[i] = [corners[i][0] as f64 * sx, corners[i][1] as f64 * sy];
     }
     let c = [
         p.iter().map(|q| q[0]).sum::<f64>() / 4.0,
@@ -149,8 +184,38 @@ pub fn extract_frame(img: &Image16, geom: &Geometry, interp: Interp, max_long_ed
         *q = [q[0] + k * (c[0] - q[0]), q[1] + k * (c[1] - q[1])];
     }
     // Pixel count spans the corner distance plus one: corners sit on pixel centers.
-    let mut ow = ((dist(p[1], p[0]) + dist(p[2], p[3])) / 2.0 + 1.0).round().max(1.0);
-    let mut oh = ((dist(p[3], p[0]) + dist(p[2], p[1])) / 2.0 + 1.0).round().max(1.0);
+    let ow = ((dist(p[1], p[0]) + dist(p[2], p[3])) / 2.0 + 1.0).round().max(1.0);
+    let oh = ((dist(p[3], p[0]) + dist(p[2], p[1])) / 2.0 + 1.0).round().max(1.0);
+    (p, ow, oh)
+}
+
+/// The size `extract_frame` returns for a `width` x `height` scan, without a long-edge limit.
+pub fn output_size(width: u32, height: u32, geom: &Geometry) -> (u32, u32) {
+    let (_, ow, oh) = quad_and_size(width, height, geom);
+    if (geom.rotation / 90) % 2 == 1 {
+        (oh as u32, ow as u32)
+    } else {
+        (ow as u32, oh as u32)
+    }
+}
+
+/// `rect` is `[x, y, w, h]` normalized; clamped to the image and at least 1 pixel each way.
+pub fn crop(img: &Image16, rect: [f32; 4]) -> Image16 {
+    let (w, h) = (img.width.max(1), img.height.max(1));
+    let x0 = ((rect[0].clamp(0.0, 1.0) * w as f32).round() as u32).min(w - 1);
+    let y0 = ((rect[1].clamp(0.0, 1.0) * h as f32).round() as u32).min(h - 1);
+    let cw = ((rect[2].max(0.0) * w as f32).round() as u32).clamp(1, w - x0);
+    let ch = ((rect[3].max(0.0) * h as f32).round() as u32).clamp(1, h - y0);
+    let mut data = Vec::with_capacity((cw * ch * 3) as usize);
+    for y in y0..y0 + ch {
+        let s = ((y * img.width + x0) * 3) as usize;
+        data.extend_from_slice(&img.data[s..s + (cw * 3) as usize]);
+    }
+    Image16 { width: cw, height: ch, data }
+}
+
+pub fn extract_frame(img: &Image16, geom: &Geometry, interp: Interp, max_long_edge: Option<u32>) -> Image16 {
+    let (p, mut ow, mut oh) = quad_and_size(img.width, img.height, geom);
     if let Some(m) = max_long_edge {
         let long = ow.max(oh);
         if long > m as f64 {
@@ -172,6 +237,9 @@ pub fn extract_frame(img: &Image16, geom: &Geometry, interp: Interp, max_long_ed
     let mut out = Image16 { width: ow as u32, height: oh as u32, data };
     if geom.flip_h {
         out = flip_h(&out);
+    }
+    if geom.flip_v {
+        out = flip_v(&out);
     }
     for _ in 0..((geom.rotation / 90) % 4) {
         out = rotate_cw(&out);
@@ -263,5 +331,55 @@ mod tests {
         let src = gradient(100, 100);
         let out = extract_frame(&src, &geom(Geometry::full().corners, 0.1), Interp::Bilinear, None);
         assert_eq!((out.width, out.height), (80, 80));
+    }
+
+    #[test]
+    fn warp_straightened_corners() {
+        let full = Geometry::full().corners;
+        let r = straightened_corners(full, 100, 100, 90.0);
+        let want = [[0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0]];
+        for i in 0..4 {
+            for k in 0..2 {
+                assert!((r[i][k] - want[i][k]).abs() < 1e-4, "{r:?}");
+            }
+        }
+        assert_eq!(straightened_corners(full, 100, 100, 0.0), full);
+    }
+
+    #[test]
+    fn warp_flip_v_swaps_rows() {
+        let src = gradient(2, 2);
+        let mut g = geom(Geometry::full().corners, 0.0);
+        g.flip_v = true;
+        let out = extract_frame(&src, &g, Interp::Bilinear, None);
+        assert_eq!((out.width, out.height), (2, 2));
+        assert_eq!(px(&out, 0, 0), px(&src, 0, 1));
+        assert_eq!(px(&out, 1, 0), px(&src, 1, 1));
+        assert_eq!(px(&out, 0, 1), px(&src, 0, 0));
+        assert_eq!(px(&out, 1, 1), px(&src, 1, 0));
+    }
+
+    #[test]
+    fn warp_output_size_matches_extract() {
+        let src = gradient(40, 30);
+        let mut a = geom([[0.1, 0.05], [0.9, 0.1], [0.95, 0.9], [0.05, 0.95]], 0.0);
+        a.straighten = 3.0;
+        let mut b = geom(Geometry::full().corners, 0.0);
+        b.rotation = 90;
+        let c = geom(Geometry::full().corners, 0.05);
+        for g in [a, b, c] {
+            let out = extract_frame(&src, &g, Interp::Bilinear, None);
+            assert_eq!(output_size(src.width, src.height, &g), (out.width, out.height), "{g:?}");
+        }
+    }
+
+    #[test]
+    fn warp_crop() {
+        let src = gradient(8, 6);
+        let out = crop(&src, [0.5, 0.5, 0.5, 0.5]);
+        assert_eq!((out.width, out.height), (4, 3));
+        assert_eq!(px(&out, 0, 0), px(&src, 4, 3));
+        let tiny = crop(&src, [2.0, -1.0, 0.0, 0.0]);
+        assert_eq!((tiny.width, tiny.height), (1, 1));
     }
 }
