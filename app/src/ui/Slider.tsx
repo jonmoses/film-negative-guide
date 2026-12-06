@@ -1,5 +1,15 @@
-import { useId, useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { NumberField, clampRound } from "./NumberField";
+import { useId, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+
+/** `v` clamped to min..max and rounded to `decimals`. */
+export const clampRound = (v: number, min: number, max: number, decimals: number) =>
+  Number(Math.min(max, Math.max(min, v)).toFixed(decimals));
+
+/** "+0.35", "−0.50" (typographic minus), "0.00". */
+export function formatSigned(v: number, decimals: number): string {
+  const text = Math.abs(v).toFixed(decimals);
+  if (Number(text) === 0) return text;
+  return `${v > 0 ? "+" : "−"}${text}`;
+}
 
 export interface SliderProps {
   label: string;
@@ -9,8 +19,10 @@ export interface SliderProps {
   step: number;
   decimals?: number;
   neutral: number;
-  note?: string;
+  note?: ReactNode;
   suffix?: string;
+  /** Show a leading "+" or "−" on the readout. */
+  signed?: boolean;
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
 }
@@ -18,11 +30,12 @@ export interface SliderProps {
 interface Drag { id: number; x: number; value: number; shift: boolean; width: number }
 
 /**
- * Label, range input with a tick at `neutral`, typed value and an optional note.
+ * Label, range input with a tick at `neutral`, a read-only value readout and an
+ * optional note. Values are never typed.
  * Double-click resets to `neutral`; holding Shift while dragging moves at one
  * tenth the speed. `onChange` fires while dragging, `onCommit` on release.
  */
-export function Slider({ label, value, min, max, step, decimals = 0, neutral, note, suffix, onChange, onCommit }: SliderProps) {
+export function Slider({ label, value, min, max, step, decimals = 0, neutral, note, suffix, signed = false, onChange, onCommit }: SliderProps) {
   const id = useId();
   const drag = useRef<Drag | null>(null);
   const live = useRef(value);
@@ -120,20 +133,10 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
           }}
         />
       </div>
-      <NumberField
-        label={`${label} value`}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        decimals={decimals}
-        suffix={suffix}
-        onCommit={(v) => {
-          live.current = v;
-          onChange(v);
-          onCommit(v);
-        }}
-      />
+      <output className="num" htmlFor={id} aria-label={`${label} value`}>
+        {signed ? formatSigned(value, decimals) : value.toFixed(decimals)}
+        {suffix && <small aria-hidden="true">{suffix}</small>}
+      </output>
       {note && <small className="note">{note}</small>}
     </div>
   );

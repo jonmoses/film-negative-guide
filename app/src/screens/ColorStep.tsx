@@ -234,13 +234,29 @@ export default function ColorStep() {
     commit(scope, frameId, label, signed(v, decimals), { ...a, [key]: v });
   };
 
-  const pointCommit = (channel: number, point: Point, value: number, shown: number) => {
-    const a = storedAdjust(scope);
-    if (!a || !frameId) return;
+  /** The adjust with one point moved: the trim moves by `value - shown`, clamped to ±0.2. */
+  const withPoint = (base: Adjust, channel: number, point: Point, value: number, shown: number): Adjust => {
     const field = point === "black" ? "black_trim" : "white_trim";
-    const trim = [...a[field]] as Triple;
+    const trim = [...base[field]] as Triple;
     trim[channel] = Number(Math.min(TRIM, Math.max(-TRIM, trim[channel] + value - shown)).toFixed(3));
-    commit(scope, frameId, `${CHANNELS[channel]} ${point} pt`, signed(trim[channel], 3), { ...a, [field]: trim });
+    return { ...base, [field]: trim };
+  };
+  /** The adjust a point drag started from (before any live preview of it). */
+  const pointBase = (): Adjust | null => {
+    const lb = liveBefore.current;
+    if (lb && lb.scope === scope && lb.frameId === frameId) return lb.adjust;
+    return storedAdjust(scope);
+  };
+  const pointChange = (channel: number, point: Point, value: number, shown: number) => {
+    const a = pointBase();
+    if (a) preview(scope, withPoint(a, channel, point, value, shown));
+  };
+  const pointCommit = (channel: number, point: Point, value: number, shown: number) => {
+    const a = pointBase();
+    if (!a || !frameId) return;
+    const next = withPoint(a, channel, point, value, shown);
+    const field = point === "black" ? "black_trim" : "white_trim";
+    commit(scope, frameId, `${CHANNELS[channel]} ${point} pt`, signed(next[field][channel], 3), next);
   };
 
   const autoPoints = () => {
@@ -499,6 +515,7 @@ export default function ColorStep() {
                 step={s.step}
                 decimals={s.decimals}
                 neutral={0}
+                signed={s.key === "exposure"}
                 note={`${signed(rollAdjust[s.key], s.decimals)} roll  ${signed(frameAdjust[s.key], s.decimals)} frame`}
                 onChange={(v) => sliderChange(s.key, v)}
                 onCommit={(v) => sliderCommit(s.key, s.label, s.decimals, v)}
@@ -506,8 +523,8 @@ export default function ColorStep() {
             ))}
           </Section>
           <Section title="Black and white points" collapsible defaultOpen={false} storageKey={key("Black and white points")}>
-            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onCommit={pointCommit} />
-            <p className="cs-note">Points are typeable. Red is your trim on top of auto.</p>
+            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onChange={pointChange} onCommit={pointCommit} />
+            <p className="cs-note">Drag a point; double-click returns it to auto. Red is your trim on top of auto.</p>
           </Section>
           <Section
             title="Scan details"

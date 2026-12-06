@@ -15,11 +15,13 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const zero: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const field = (name: string) => screen.getByRole("textbox", { name });
-const type = (name: string, value: string) => {
-  fireEvent.change(field(name), { target: { value } });
-  fireEvent.keyDown(field(name), { key: "Enter" });
+const slider = (name: string) => screen.getByRole("slider", { name });
+/** Moves a slider as the keyboard does: a change, then the key release that commits it. */
+const slide = (name: string, value: string) => {
+  fireEvent.change(slider(name), { target: { value } });
+  fireEvent.keyUp(slider(name), { key: "ArrowRight" });
 };
+const readout = (name: string) => screen.getByLabelText(`${name} value`);
 const openMore = () => fireEvent.click(screen.getByRole("button", { name: /^More/ }));
 const menuItem = (name: string) => within(screen.getByRole("menu")).getByRole("menuitem", { name });
 const menuToggle = (name: string) => within(screen.getByRole("menu")).getByRole("menuitemcheckbox", { name });
@@ -31,17 +33,18 @@ const lastOf = <T,>(a: T[]): T => a[a.length - 1];
 const views = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => c[2] as ViewRequest);
 
 describe("ColorStep", () => {
-  it("saves a typed exposure on the frame's adjust in frame scope", async () => {
+  it("saves an exposure slider move on the frame's adjust in frame scope", async () => {
     const spy = vi.spyOn(mockApi, "setFrameAdjust");
     render(<ColorStep />);
     fireEvent.click(screen.getByRole("radio", { name: "Frame" }));
-    type("Exposure value", "0.5");
+    slide("Exposure", "0.5");
     await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1", { ...zero, exposure: 0.5 }));
     expect(useStore.getState().roll!.frames[0].adjust.exposure).toBe(0.5);
     expect(useStore.getState().roll!.adjust.exposure).toBe(0);
     const last = lastOf(useStore.getState().history);
     expect(last.label).toBe("Frame · Exposure");
     expect(last.detail).toBe("+0.50");
+    expect(readout("Exposure")).toHaveTextContent("+0.50");
   });
 
   it("previews a Vividness drag with an override and saves the roll once after the debounce", async () => {
@@ -66,7 +69,7 @@ describe("ColorStep", () => {
     expect(last.detail).toBe("+3.0");
   });
 
-  it("turns a typed black point into a trim in the current scope", async () => {
+  it("turns a black point slider move into a trim in the current scope", async () => {
     vi.spyOn(mockApi, "getAnalysis").mockImplementation(async () => ({
       hist: [[], [], []], lo: [0.2, 0.25, 0.3], hi: [0.9, 0.75, 0.7],
       black: [0.28, 0.25, 0.3], white: [0.9, 0.75, 0.7], auto_black: [0.28, 0.25, 0.3], auto_white: [0.9, 0.75, 0.7],
@@ -75,16 +78,50 @@ describe("ColorStep", () => {
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     click("Black and white points");
-    await waitFor(() => expect(field("Red black")).toHaveValue("0.280"));
-    expect(screen.getByText("1.8%")).toHaveClass("warn");
-    expect(screen.getByText("1.1%")).not.toHaveClass("warn");
-    type("Red black", "0.300");
+    await waitFor(() => expect(readout("Red black")).toHaveTextContent("0.280"));
+    expect(screen.getByText("Clip ▲ 1.8%")).toHaveClass("warn");
+    expect(screen.getByText("Clip ▲ 1.1%")).not.toHaveClass("warn");
+    slide("Red black", "0.3");
     await waitFor(() => expect(save).toHaveBeenCalled());
     const saved = lastOf(save.mock.calls)[1];
     expect(saved.black_trim[0]).toBeCloseTo(0.02, 6);
     expect(saved.black_trim[1]).toBe(0);
-    expect(screen.getByText("+.020")).toBeInTheDocument();
+    expect(screen.getByText("trim +.020")).toBeInTheDocument();
     expect(lastOf(useStore.getState().history).label).toBe("Roll · Red black pt");
+  });
+
+  it("clamps a point trim to ±0.2 and double-click returns the point to auto", async () => {
+    // Shown points follow the trims, as the engine's do.
+    vi.spyOn(mockApi, "getAnalysis").mockImplementation(async (_r, _f, o?: AdjustOverride) => {
+      const a = o?.roll_adjust ?? useStore.getState().roll!.adjust;
+      const add = (p: number[], t: number[]) => p.map((v, i) => v + t[i]);
+      return {
+        hist: [[], [], []], lo: [0.2, 0.25, 0.3], hi: [0.9, 0.75, 0.7],
+        black: add([0.28, 0.25, 0.3], a.black_trim), white: add([0.9, 0.75, 0.7], a.white_trim),
+        auto_black: [0.28, 0.25, 0.3], auto_white: [0.9, 0.75, 0.7],
+        clip_low: [0.1, 0.2, 0.3], clip_high: [1.8, 1.1, 1.0],
+      };
+    });
+    const save = vi.spyOn(mockApi, "setRollAdjust");
+    render(<ColorStep />);
+    click("Black and white points");
+    await waitFor(() => expect(readout("Green white")).toHaveTextContent("0.750"));
+    slide("Green white", "0.2");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(lastOf(save.mock.calls)[1].white_trim[1]).toBe(-0.2);
+    expect(lastOf(useStore.getState().history).detail).toBe("−0.200");
+    await waitFor(() => expect(readout("Green white")).toHaveTextContent("0.550"));
+    fireEvent.doubleClick(slider("Green white"));
+    await waitFor(() => expect(lastOf(save.mock.calls)[1].white_trim[1]).toBe(0));
+  });
+
+  it("has no typed fields with every section open", async () => {
+    render(<ColorStep />);
+    for (const name of ["Black and white points", "Scan details", "History", "Tuning"]) click(name);
+    await waitFor(() => expect(screen.getByRole("slider", { name: "Edge percentile" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("slider", { name: "Red black" })).toBeInTheDocument());
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
   });
 
   it("Auto points zeros the trims with a history entry, and Undo restores them through the Api", async () => {
@@ -233,7 +270,7 @@ describe("ColorStep", () => {
     for (const name of ["Black and white points", "Scan details", "History", "Tuning"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute("aria-expanded", "false");
     }
-    expect(screen.queryByRole("textbox", { name: "Red black" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Red black" })).toBeNull();
     expect(screen.queryByText("Camera")).toBeNull();
     for (const name of ["Exposure", "Brightness", "Temperature", "Tint", "Vividness"]) {
       expect(screen.getByRole("slider", { name })).toBeInTheDocument();

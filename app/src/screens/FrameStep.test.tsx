@@ -40,19 +40,22 @@ describe("FrameStep", () => {
     expect(screen.getByText("9 auto · 2 need review · 0 confirmed")).toBeInTheDocument();
   });
 
-  it("saves a typed corner in scan pixels", async () => {
+  it("shows corners as read-only scan pixels and moves one with the arrow keys", async () => {
     const spy = vi.spyOn(mockApi, "setGeometry");
     render(<FrameStep />);
     openCorners();
-    const field = screen.getByRole("textbox", { name: "TL X" });
-    expect(field).toHaveValue(String(Math.round(0.1 * width())));
-    fireEvent.change(field, { target: { value: "1200" } });
-    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
+    const row = screen.getByRole("button", { name: "TL" }).closest("tr")!;
+    const x = Math.round(0.1 * width());
+    expect(within(row).getByText(String(x))).toBeInTheDocument();
+    click("TL");
+    fireEvent.keyDown(window, { key: "ArrowRight" });
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
     expect(spy.mock.calls[0][0]).toBe("roll-1");
     expect(spy.mock.calls[0][1]).toBe("f1");
-    expect(spy.mock.calls[0][2].corners[0][0]).toBe(1200 / width());
     expect(useStore.getState().history[useStore.getState().history.length - 1]?.label).toBe("Frame 01 · Corner TL");
+    await waitFor(() => expect(within(screen.getByRole("button", { name: /TL/ }).closest("tr")!).getByText(String(x + 1))).toBeInTheDocument());
   });
 
   it("nudges the selected corner with the arrow keys", async () => {
@@ -159,7 +162,7 @@ describe("FrameStep", () => {
   it("starts with Corners closed", () => {
     render(<FrameStep />);
     expect(screen.getByRole("button", { name: "Corners" })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("textbox", { name: "TL X" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "TL" })).toBeNull();
   });
 
   it("D re-detects with the menu closed", async () => {
