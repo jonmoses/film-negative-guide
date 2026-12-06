@@ -63,9 +63,11 @@ describe("store history", () => {
     expect(useStore.getState().history).toHaveLength(1);
   });
 
-  it("persists whiteLight", () => {
-    useStore.getState().setWhiteLight(false);
-    expect(localStorage.getItem("fng.whiteLight")).toBe("false");
-    expect(useStore.getState().whiteLight).toBe(false);
+  it("remembers whether Tuning is open", () => {
+    useStore.getState().toggleTuning();
+    expect(useStore.getState().tuningOpen).toBe(true);
+    expect(localStorage.getItem("fng.section.color.Tuning")).toBe("open");
+    useStore.getState().toggleTuning();
+    expect(localStorage.getItem("fng.section.color.Tuning")).toBe("closed");
   });
 });

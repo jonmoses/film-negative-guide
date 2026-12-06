@@ -10,14 +10,15 @@ export type Patch =
   | { kind: "geometry"; frameId: Id; geometry: Geometry };
 export interface HistoryEntry { label: string; detail: string; undo: Patch; redo: Patch }
 
-const WHITE_LIGHT_KEY = "fng.whiteLight";
 const HISTORY_LIMIT = 100;
+/** The Color screen's Tuning section; see `sectionKey` in ui/Panel. */
+export const TUNING_KEY = "fng.section.color.Tuning";
 
-function readWhiteLight(): boolean {
+function readTuningOpen(): boolean {
   try {
-    return localStorage.getItem(WHITE_LIGHT_KEY) !== "false";
+    return localStorage.getItem(TUNING_KEY) === "open";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -28,7 +29,6 @@ export interface StoreState {
   settings: Settings | null;
   clipboard: Adjust | null;
   tuningOpen: boolean;
-  whiteLight: boolean;
   selectedIds: Id[];
   history: HistoryEntry[];
   cursor: number;
@@ -43,7 +43,6 @@ export interface StoreActions {
   setSettings(settings: Settings): void;
   setClipboard(adjust: Adjust | null): void;
   toggleTuning(): void;
-  setWhiteLight(on: boolean): void;
   setSelectedIds(ids: Id[]): void;
   pushHistory(entry: HistoryEntry): void;
   undo(): Promise<void>;
@@ -57,8 +56,7 @@ export const initialState: StoreState = {
   selectedFrameId: null,
   settings: null,
   clipboard: null,
-  tuningOpen: false,
-  whiteLight: readWhiteLight(),
+  tuningOpen: readTuningOpen(),
   selectedIds: [],
   history: [],
   cursor: 0,
@@ -105,15 +103,16 @@ export const useStore = create<StoreState & StoreActions>()((set, get) => ({
   },
   setSettings: (settings) => set({ settings }),
   setClipboard: (adjust) => set({ clipboard: adjust }),
-  toggleTuning: () => set((s) => ({ tuningOpen: !s.tuningOpen })),
-  setWhiteLight: (on) => {
-    try {
-      localStorage.setItem(WHITE_LIGHT_KEY, String(on));
-    } catch {
-      // Storage unavailable: keep the value for this session only.
-    }
-    set({ whiteLight: on });
-  },
+  toggleTuning: () =>
+    set((s) => {
+      const tuningOpen = !s.tuningOpen;
+      try {
+        localStorage.setItem(TUNING_KEY, tuningOpen ? "open" : "closed");
+      } catch {
+        // Storage unavailable: keep the state for this session only.
+      }
+      return { tuningOpen };
+    }),
   setSelectedIds: (ids) => set({ selectedIds: ids }),
   pushHistory: (entry) =>
     set((s) => {

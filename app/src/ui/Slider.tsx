@@ -73,13 +73,24 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
     onCommit(live.current);
   };
 
-  const tick = max > min ? ((neutral - min) / (max - min)) * 100 : 0;
+  const pos = (v: number) => (max > min ? ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * 100 : 0);
+  const tick = pos(neutral);
+  const at = pos(value);
+  const lo = Math.min(tick, at);
+  const hi = Math.max(tick, at);
 
   return (
     <div className="sld">
       <label htmlFor={id}>{label}</label>
       <div className="trk">
-        <i className="tick" style={{ left: `calc(6px + (100% - 12px) * ${tick / 100})` }} aria-hidden="true" />
+        <i className="tick" style={{ left: `calc(7px + (100% - 14px) * ${tick / 100})` }} aria-hidden="true" />
+        {hi > lo && (
+          <i
+            className="fill"
+            style={{ left: `calc(7px + (100% - 14px) * ${lo / 100})`, width: `calc((100% - 14px) * ${(hi - lo) / 100})` }}
+            aria-hidden="true"
+          />
+        )}
         <input
           id={id}
           type="range"

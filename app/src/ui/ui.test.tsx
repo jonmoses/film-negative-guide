@@ -1,7 +1,7 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { useState } from "react";
-import { NumberField, Slider, Segmented, Filmstrip } from "./index";
+import { NumberField, Slider, Segmented, Filmstrip, Menu, Section, type MenuItem } from "./index";
 import type { Frame, Id } from "../api";
 import { useStore, initialState } from "../store";
 
@@ -92,5 +92,84 @@ describe("Filmstrip", () => {
     render(<Harness onSelect={onSelect} />);
     fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowRight" });
     expect(onSelect).toHaveBeenLastCalledWith("f2", ["f2"]);
+  });
+});
+
+describe("Menu", () => {
+  const items = (over: { run?: () => void; on?: boolean } = {}): MenuItem[] => [
+    { kind: "toggle", label: "Grid", hint: "G", checked: !!over.on, onSelect: () => {} },
+    { kind: "separator" },
+    { label: "Copy settings", hint: "⌘C", onSelect: over.run ?? (() => {}) },
+    { label: "Paste settings", onSelect: () => {} },
+  ];
+  const more = () => screen.getByRole("button", { name: /^More/ });
+
+  it("opens a menu, runs a clicked item and closes", () => {
+    const run = vi.fn();
+    render(<Menu items={items({ run })} />);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(more());
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(more()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Copy settings/ }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("closes on Escape and on a click outside", () => {
+    render(<div><Menu items={items()} /><p>outside</p></div>);
+    fireEvent.click(more());
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(more()).toHaveFocus();
+    fireEvent.click(more());
+    fireEvent.pointerDown(screen.getByText("outside"));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("moves between items with the arrow keys", () => {
+    render(<Menu items={items()} />);
+    fireEvent.click(more());
+    const first = screen.getByRole("menuitemcheckbox", { name: /Grid/ });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: /Copy settings/ })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowUp" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "End" });
+    expect(screen.getByRole("menuitem", { name: /Paste settings/ })).toHaveFocus();
+  });
+
+  it("marks a toggle that is on and shows the dot on the button", () => {
+    const { container, rerender } = render(<Menu items={items({ on: false })} />);
+    expect(container.querySelector(".menu-dot")).toBeNull();
+    rerender(<Menu items={items({ on: true })} />);
+    expect(container.querySelector(".menu-dot")).not.toBeNull();
+    fireEvent.click(more());
+    expect(screen.getByRole("menuitemcheckbox", { name: /Grid/ })).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("Section", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("a collapsible section closed by default hides its content until the title is clicked", () => {
+    render(<Section title="History" collapsible defaultOpen={false} storageKey="fng.section.test.History"><p>content</p></Section>);
+    const title = screen.getByRole("button", { name: "History" });
+    expect(title).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("content")).toBeNull();
+    fireEvent.click(title);
+    expect(screen.getByText("content")).toBeInTheDocument();
+    expect(localStorage.getItem("fng.section.test.History")).toBe("open");
+  });
+
+  it("restores the open state from localStorage on the next mount", () => {
+    localStorage.setItem("fng.section.test.History", "open");
+    render(<Section title="History" collapsible defaultOpen={false} storageKey="fng.section.test.History"><p>content</p></Section>);
+    expect(screen.getByText("content")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    cleanup();
+    render(<Section title="History" collapsible defaultOpen={false} storageKey="fng.section.test.History"><p>content</p></Section>);
+    expect(screen.queryByText("content")).toBeNull();
   });
 });
