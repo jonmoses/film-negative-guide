@@ -1,4 +1,8 @@
 fn main() {
+    // Without the `raw` feature nothing is compiled or linked: no shim, no LibRaw.
+    if std::env::var_os("CARGO_FEATURE_RAW").is_none() {
+        return;
+    }
     println!("cargo:rerun-if-changed=src/raw_shim.cpp");
     // Homebrew's libraw.pc lists `-lstdc++`, which macOS does not ship; `cc` links the
     // platform C++ runtime itself, so emit the probed link lines without it.
