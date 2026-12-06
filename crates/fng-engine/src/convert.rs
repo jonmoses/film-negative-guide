@@ -106,6 +106,11 @@ mod tests {
     use crate::analyze::{analyze, tests::spread_frame, Analysis};
     use crate::{Adjust, Image16, Tuning};
 
+    /// Tuning with no automatic room, so `lo` maps to 0 and `hi` to 1.
+    fn flat() -> Tuning {
+        Tuning { white_room: 0.0, black_room: 0.0, ..Tuning::default() }
+    }
+
     fn px(v: [u16; 3]) -> Image16 {
         Image16 { width: 1, height: 1, data: v.to_vec() }
     }
@@ -115,7 +120,7 @@ mod tests {
     }
 
     fn one(a: &Analysis, adj: &Adjust, x: [f32; 3]) -> [u16; 3] {
-        let out = convert(&px([src(x[0]), src(x[1]), src(x[2])]), a, adj, &Tuning::default());
+        let out = convert(&px([src(x[0]), src(x[1]), src(x[2])]), a, adj, &flat());
         [out.data[0], out.data[1], out.data[2]]
     }
 
@@ -126,7 +131,7 @@ mod tests {
     #[test]
     fn convert_levels_path_matches_plan() {
         let a = analyze(&spread_frame(), 0.1);
-        let l: crate::convert::Levels = crate::convert::levels(&a, &Adjust::default(), &Tuning::default());
+        let l: crate::convert::Levels = crate::convert::levels(&a, &Adjust::default(), &flat());
         assert!(l.white[0] > l.black[0]);
     }
 
@@ -147,7 +152,7 @@ mod tests {
     #[test]
     fn convert_extremes() {
         let a = analyze(&spread_frame(), 0.1);
-        let out = convert(&px([65535, 0, 65535]), &a, &Adjust::default(), &Tuning::default());
+        let out = convert(&px([65535, 0, 65535]), &a, &Adjust::default(), &flat());
         assert_eq!(out.data, vec![0, 65535, 0]);
         assert_eq!((out.width, out.height), (1, 1));
     }
@@ -183,7 +188,7 @@ mod tests {
 
     /// The conversion as it stood before exposure.
     fn reference(frame: &Image16, a: &Analysis, adj: &Adjust) -> Vec<u16> {
-        let lv = crate::analyze::levels(a, adj, &Tuning::default());
+        let lv = crate::analyze::levels(a, adj, &flat());
         let t = adj.temperature as f64;
         let n = adj.tint as f64;
         let gains = [2f64.powf(t / 200.0), 2f64.powf(-n / 200.0), 2f64.powf(-t / 200.0)];
@@ -210,7 +215,7 @@ mod tests {
             Adjust::default(),
             Adjust { temperature: 40.0, tint: -30.0, brightness: 25.0, vividness: 2.0, ..Default::default() },
         ] {
-            assert_eq!(convert(&f, &a, &adj, &Tuning::default()).data, reference(&f, &a, &adj));
+            assert_eq!(convert(&f, &a, &adj, &flat()).data, reference(&f, &a, &adj));
         }
     }
 
@@ -234,7 +239,7 @@ mod tests {
     fn convert_render_negative_is_input() {
         let f = spread_frame();
         let a = analyze(&f, 0.1);
-        let out = render(&f, &a, &Adjust::default(), &Tuning::default(), RenderMode::Negative, true);
+        let out = render(&f, &a, &Adjust::default(), &flat(), RenderMode::Negative, true);
         assert_eq!(out, f);
     }
 
@@ -243,7 +248,7 @@ mod tests {
         let f = spread_frame();
         let a = analyze(&f, 0.1);
         let z = Adjust::default();
-        let t = Tuning::default();
+        let t = flat();
         assert_eq!(render(&f, &a, &z, &t, RenderMode::Positive, false), convert(&f, &a, &z, &t));
         let out = render(&px([0, 65535, 0]), &a, &z, &t, RenderMode::Positive, true);
         assert_eq!(out.data, vec![65535, 8192, 8192]);
@@ -260,7 +265,7 @@ mod tests {
         let f = Image16 { width: 2, height: 1, data: vec![0, 65535, 32768, 65535, 0, 65535] };
         let a = analyze(&spread_frame(), 0.1);
         let z = Adjust::default();
-        let t = Tuning::default();
+        let t = flat();
         let conv = convert(&f, &a, &z, &t);
         let (neg, pos) = probe(&f, &a, &z, &t, 1.0, 0.0);
         assert_eq!(neg, [1.0, 0.0, 1.0]);
@@ -282,7 +287,7 @@ mod tests {
     fn convert_trim_directions_on_gray_ramp() {
         let f = gray_ramp();
         let a = analyze(&f, 0.1);
-        let t = Tuning::default();
+        let t = flat();
         let share_at_max = |adj: &Adjust, c: usize| {
             let out = convert(&f, &a, adj, &t);
             out.data.chunks(3).filter(|p| p[c] == u16::MAX).count() as f64 / (out.data.len() / 3) as f64

@@ -86,6 +86,10 @@ pub fn levels(analysis: &Analysis, adjust: &Adjust, tuning: &Tuning) -> Levels {
             }
             ClipRule::PixelShare => (hi - v * w, lo + v * w),
         };
+        // Neutral automatic profile: leave room past both histogram edges, so the
+        // brightest and darkest tones keep detail until Whites or Blacks pull them in.
+        wh += tuning.white_room * w;
+        bl -= tuning.black_room * w;
         if wh - bl < 0.02 {
             let m = (wh + bl) / 2.0;
             bl = m - 0.01;
@@ -171,7 +175,7 @@ pub(crate) mod tests {
     }
 
     fn tuning(rule: ClipRule) -> Tuning {
-        Tuning { clip_rule: rule, edge_percentile: 0.1 }
+        Tuning { clip_rule: rule, edge_percentile: 0.1, white_room: 0.0, black_room: 0.0 }
     }
 
     #[test]
@@ -319,6 +323,16 @@ pub(crate) mod tests {
         let (_, h1) = clip_shares(&a, &l, &Adjust { exposure: 1.0, ..Default::default() });
         for c in 0..3 {
             assert!(h1[c] > h0[c] + 1.0, "{c}: {} vs {}", h1[c], h0[c]);
+        }
+    }
+
+    #[test]
+    fn analyze_levels_default_leaves_room() {
+        let a = Analysis { hist: [vec![], vec![], vec![]], lo: [0.2; 3], hi: [0.7; 3] };
+        let l = levels(&a, &Adjust::default(), &Tuning::default());
+        for c in 0..3 {
+            assert!((l.black[c] - 0.18).abs() < 1e-6, "{:?}", l.black);
+            assert!((l.white[c] - 0.74).abs() < 1e-6, "{:?}", l.white);
         }
     }
 }
