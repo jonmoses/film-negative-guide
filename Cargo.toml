@@ -5,3 +5,11 @@ members = ["crates/fng-engine", "crates/fng-library", "crates/fng-orient", "crat
 # The orientation model (tract) is very slow unoptimized; dependencies build optimized in dev and test.
 [profile.dev.package."*"]
 opt-level = 2
+
+# Release profile: cargo reads profiles only from the workspace root. Stripping symbols takes about
+# 7 MB off the app binary at no build-time cost. LTO with one codegen unit would take about 4.6 MB
+# more but makes a clean release build several times slower (the link of tract is serial), and
+# panic = "abort" would turn a panic inside a command into a crash of the whole app (commands run
+# on spawn_blocking, whose JoinError today reports the panic as an error), so neither is set.
+[profile.release]
+strip = true
