@@ -4,8 +4,12 @@ import { mockApi, resetMock } from "../api/mock";
 import { useStore, initialState } from "../store";
 import ExportStep from "./ExportStep";
 
+const ADJ = { vividness: 0, exposure: 0.5, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0] as [number, number, number], white_trim: [0, 0, 0] as [number, number, number] };
+
 beforeEach(async () => {
   resetMock();
+  await mockApi.setFrameAdjust("roll-1", "f2", ADJ);
+  await mockApi.setFrameAdjust("roll-1", "f5", { ...ADJ, exposure: 0, tint: 3 });
   const roll = await mockApi.getRoll("roll-1");
   const settings = await mockApi.getSettings();
   useStore.setState({ ...initialState, screen: "export", roll, selectedFrameId: "f1", settings });
@@ -14,107 +18,138 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const HQ = { name: "Highest Quality", builtin: true, format: "tiff", bit_depth: 16, quality: 100, long_edge: null, naming: "{name}" };
+const checked = () => screen.getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked).map((c) => c.getAttribute("aria-label"));
 
 describe("ExportStep", () => {
-  it("lists built-in presets with Highest Quality selected", () => {
+  it("toolbar selects all, none and counts", () => {
     render(<ExportStep />);
-    expect(screen.getByRole("radio", { name: "Highest Quality" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Social Media" })).not.toBeChecked();
-    expect(screen.getByRole("radio", { name: "Full-Size JPEG" })).not.toBeChecked();
-    expect(screen.getByText("16-bit TIFF at full size, for further editing.")).toBeInTheDocument();
-    expect(screen.getByText("JPEG, 2048 px on the long edge.")).toBeInTheDocument();
-    expect(screen.getByText("JPEG at full size, quality 95.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export 11 frames" })).toBeEnabled();
-  });
-
-  it("main view and side panel are direct children of the app grid", () => {
-    const { container } = render(<ExportStep />);
-    const app = container.querySelector(".app")!;
-    expect(app.querySelector(":scope > main.main-view.export-main")).not.toBeNull();
-    expect(app.querySelector(":scope > aside.side-panel")).not.toBeNull();
-    expect(app.querySelector(":scope > main .export-grid .export-thumb")).not.toBeNull();
-  });
-
-  it("Select none disables export; one checked reads Export 1 frame", () => {
-    render(<ExportStep />);
-    click("Select none");
+    expect(screen.getByText("11 of 11 selected")).toBeInTheDocument();
+    click("None");
+    expect(screen.getByText("0 of 11 selected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export 0 frames" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "_DSF0001.RAF" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "01" }));
     expect(screen.getByRole("button", { name: "Export 1 frame" })).toBeEnabled();
     click("Select all");
     expect(screen.getByRole("button", { name: "Export 11 frames" })).toBeEnabled();
   });
 
-  it("exports with defaults", async () => {
-    const spy = vi.spyOn(mockApi, "exportFrames");
+  it("Adjusted only selects exactly the adjusted frames", () => {
     render(<ExportStep />);
-    click("Export 11 frames");
-    await waitFor(() => expect(screen.getByText(/Exported 11 files to/)).toBeInTheDocument(), { timeout: 3000 });
-    expect(spy).toHaveBeenCalledWith("roll-1", Array.from({ length: 11 }, (_, i) => `f${i + 1}`), HQ, null, expect.any(Function));
+    click("Adjusted only");
+    expect(checked()).toEqual(["02", "05"]);
+    expect(screen.getByText("2 of 11 selected")).toBeInTheDocument();
   });
 
-  it("customized Social Media exports as Custom", async () => {
-    const spy = vi.spyOn(mockApi, "exportFrames");
+  it("pending frames cannot be selected", async () => {
+    const roll = await mockApi.getRoll("roll-3");
+    useStore.setState({ roll });
+    render(<ExportStep />);
+    expect(screen.getByRole("checkbox", { name: "12" })).toBeDisabled();
+    expect(screen.getAllByText("Not processed")).toHaveLength(3);
+    expect(screen.getByText("11 of 14 selected")).toBeInTheDocument();
+  });
+
+  it("changing Quality on a built-in shows modified and leaves it unchanged", async () => {
+    const save = vi.spyOn(mockApi, "saveExportPreset");
     render(<ExportStep />);
     fireEvent.click(screen.getByRole("radio", { name: "Social Media" }));
-    click("Customize");
+    expect(screen.queryByText("modified ●")).toBeNull();
     fireEvent.change(screen.getByLabelText("Quality"), { target: { value: "70" } });
-    click("Export 11 frames");
-    await waitFor(() => expect(spy).toHaveBeenCalled());
-    expect(spy.mock.calls[0][2]).toEqual({ name: "Custom", builtin: false, format: "jpeg", bit_depth: 8, quality: 70, long_edge: 2048, naming: "{name}" });
-  });
-
-  it("Customize fields follow format and resize", () => {
-    render(<ExportStep />);
+    expect(screen.getByText("modified ●")).toBeInTheDocument();
+    const sm = useStore.getState().settings!.export_presets.find((p) => p.name === "Social Media")!;
+    expect(sm.quality).toBe(85);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("radio", { name: "Highest Quality" }));
     fireEvent.click(screen.getByRole("radio", { name: "Social Media" }));
-    click("Customize");
-    expect(screen.getByLabelText("Quality")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Bit depth")).toBeNull();
-    expect(screen.getByLabelText("Pixels")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "tiff" } });
-    expect(screen.queryByLabelText("Quality")).toBeNull();
-    expect(screen.getByLabelText("Bit depth")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Resize"), { target: { value: "full" } });
-    expect(screen.queryByLabelText("Pixels")).toBeNull();
+    expect((screen.getByLabelText("Quality") as HTMLInputElement).value).toBe("85");
   });
 
-  it("saves presets and shows rejections", async () => {
-    const spy = vi.spyOn(mockApi, "saveExportPreset");
+  it("fields follow format and long edge", () => {
     render(<ExportStep />);
-    click("Customize");
-    click("Save as preset…");
+    expect(screen.getByText("…/Gold 200 Test/Exports/Highest Quality")).toBeInTheDocument();
+    expect(screen.getByLabelText("Bit depth")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Quality")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "jpeg" } });
+    expect(screen.queryByLabelText("Bit depth")).toBeNull();
+    expect(screen.getByLabelText("Quality")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Pixels")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Long edge"), { target: { value: "px" } });
+    expect(screen.getByLabelText("Pixels")).toBeInTheDocument();
+    expect(screen.getByText("sRGB")).toBeInTheDocument();
+    expect(screen.getByLabelText("Naming")).toHaveAttribute("placeholder", "{name}");
+    expect(screen.getByText("{name} {roll} {frame}")).toBeInTheDocument();
+  });
+
+  it("shows the estimate's total and per-frame sizes", async () => {
+    const spy = vi.spyOn(mockApi, "estimateExport").mockResolvedValue({
+      files: 11, bytes: 1_180_000_000, free_bytes: 412_000_000_000,
+      frames: Array.from({ length: 11 }, (_, i) => ({ frame_id: `f${i + 1}`, width: 4980, height: 4960, bytes: 148_000_000 })),
+    });
+    render(<ExportStep />);
+    await waitFor(() => expect(screen.getByText("≈ 1.18 GB")).toBeInTheDocument());
+    expect(screen.getByText("412 GB")).toBeInTheDocument();
+    expect(screen.getAllByText("4980×4960")).toHaveLength(11);
+    expect(screen.getAllByText("148 MB")).toHaveLength(11);
+    expect(screen.getAllByText("TIFF 16")).not.toHaveLength(0);
+    expect(screen.queryByText("Not enough free space")).toBeNull();
+    expect(spy).toHaveBeenCalledWith("roll-1", Array.from({ length: 11 }, (_, i) => `f${i + 1}`), HQ);
+  });
+
+  it("warns when free space is short", async () => {
+    vi.spyOn(mockApi, "estimateExport").mockResolvedValue({ files: 11, bytes: 2_000_000_000, free_bytes: 1_000_000_000, frames: [] });
+    render(<ExportStep />);
+    await waitFor(() => expect(screen.getByText("Not enough free space")).toBeInTheDocument());
+    expect(screen.getByText("Not enough free space")).toHaveClass("warn");
+  });
+
+  it("Export 2 frames passes the ids and the edited preset with naming", async () => {
+    const spy = vi.spyOn(mockApi, "exportFrames");
+    render(<ExportStep />);
+    click("Adjusted only");
+    fireEvent.change(screen.getByLabelText("Naming"), { target: { value: "{roll}-{frame}" } });
+    click("Export 2 frames");
+    await waitFor(() => expect(screen.getByText("Exported 2 files")).toBeInTheDocument(), { timeout: 3000 });
+    expect(spy).toHaveBeenCalledWith("roll-1", ["f2", "f5"], { ...HQ, name: "Custom", builtin: false, naming: "{roll}-{frame}" }, null, expect.any(Function));
+  });
+
+  it("Cancel calls cancelJob and shows the canceled message", async () => {
+    const spy = vi.spyOn(mockApi, "cancelJob");
+    render(<ExportStep />);
+    click("Export 11 frames");
+    await waitFor(() => expect(screen.getByText(/^Writing \d+ of 11$/)).toBeInTheDocument());
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    click("Cancel");
+    expect(spy).toHaveBeenCalledWith("export");
+    await waitFor(() => expect(screen.getByText(/^Export canceled after \d+ files$/)).toBeInTheDocument(), { timeout: 3000 });
+  });
+
+  it("saves presets under a new name and shows rejections", async () => {
+    render(<ExportStep />);
+    click("+ new");
     fireEvent.change(screen.getByLabelText("Preset name"), { target: { value: "Web small" } });
     click("Save");
-    await waitFor(() => expect(screen.getByRole("radio", { name: "Web small" })).toBeInTheDocument());
-    expect(spy.mock.calls[0][0]).toMatchObject({ name: "Web small", builtin: false });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Web small" })).toBeChecked());
     const row = screen.getByRole("radio", { name: "Web small" }).closest("li")!;
     expect(within(row as HTMLElement).getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    const hq = screen.getByRole("radio", { name: "Highest Quality" }).closest("li")!;
+    expect(within(hq as HTMLElement).queryByRole("button", { name: "Delete" })).toBeNull();
 
-    click("Save as preset…");
+    click("+ new");
     fireEvent.change(screen.getByLabelText("Preset name"), { target: { value: "Social Media" } });
     click("Save");
     await waitFor(() => expect(screen.getByText("A built-in preset has that name")).toBeInTheDocument());
   });
 
-  it("Choose folder sets destination", async () => {
+  it("Choose folder sets the destination; Show in Finder reveals it", async () => {
     vi.spyOn(mockApi, "pickFolder").mockResolvedValue("/tmp/out");
-    const spy = vi.spyOn(mockApi, "exportFrames");
+    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/tmp/out", files: ["a.tif"], canceled: false });
+    const reveal = vi.spyOn(mockApi, "revealPath");
     render(<ExportStep />);
-    expect(screen.getByText("Roll's Exports folder")).toBeInTheDocument();
-    click("Choose folder…");
+    click("Choose…");
     await waitFor(() => expect(screen.getByText("/tmp/out")).toBeInTheDocument());
     click("Export 11 frames");
-    await waitFor(() => expect(spy).toHaveBeenCalled());
-    expect(spy.mock.calls[0][3]).toBe("/tmp/out");
-  });
-
-  it("Show in Finder reveals dest_dir", async () => {
-    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/x/out", files: ["a.tif"], canceled: false });
-    const spy = vi.spyOn(mockApi, "revealPath");
-    render(<ExportStep />);
-    click("Export 11 frames");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Show in Finder" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Exported 1 files")).toBeInTheDocument());
     click("Show in Finder");
-    expect(spy).toHaveBeenCalledWith("/x/out");
+    expect(reveal).toHaveBeenCalledWith("/tmp/out");
   });
 });
