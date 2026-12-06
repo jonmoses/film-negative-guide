@@ -46,6 +46,7 @@ sequenceDiagram
 - A curve is a flat list of x,y pairs, 0..255, x strictly increasing, in the form Lightroom's `ToneCurvePV2012Red/Green/Blue` settings take. The curve maps a rendered negative value v to the positive: with `x = 1 - v/255`, `y = clamp((x - black) / (white - black), 0, 1)`, sampled at 16 evenly spaced x plus the two points where it meets 0 and 1, so the straight section is exact and both ends are flat. Black and white are the engine's `levels()` for zero adjustments.
 - `crop` is null when the frame was not found with confidence (`frame_status` `needs_review`) or `--no-crop` was given. Values are fractions of the image; the plugin converts them to Lightroom's `CropLeft/Top/Right/Bottom` and `CropAngle` and sets `HasCrop`.
 - Errors: non-zero exit and one line on stderr.
+- As built, the JSON also carries `"size": [w, h]` (the analyzed image in pixels) and `crop.corners` (TL, TR, BR, BL of the crop rectangle in fractions of the unturned image), which the plugin converts to Lightroom's corner-and-angle crop for the photo's orientation. `--no-crop` still measures on the detected frame; only the crop is left out.
 
 ## Plugin behavior
 - Menu, under Library > Plug-in Extras and File > Plug-in Extras:
@@ -57,7 +58,7 @@ sequenceDiagram
   2. `photo:requestJpegThumbnail(1024, 1024, cb)`. Lightroom may first return a stale or small cached preview: keep the callback's holder alive, wait until a result at least 512 px on its long edge arrives, time out after 20 s with a "preview not ready" skip.
   3. Write the bytes to a temp file (`LrPathUtils.getStandardFilePath("temp")`), run the helper with `LrTasks.execute`, output redirected to a second temp file, read and parse it (a small JSON reader in Lua is included; no external Lua libraries), delete both files.
   4. Apply the curves and crop. Mark the photo with the plugin's custom metadata field `fngConverted = "1"` and the helper's version, so Remove Conversion and re-runs know.
-- Re-running Convert on a converted photo starts from step 1, so it is idempotent.
+- Re-running Convert on a converted photo starts from step 1, so it is idempotent. As built, step 1 is skipped when the photo already has linear curves and no crop, so a fresh conversion is one history step; the rendering is fetched outside the write gate, and if a later step fails the curves and crop from before step 1 are put back.
 - Helper lookup: `bin/mac/fng-lr` or `bin/win/fng-lr.exe` inside the plugin folder; the path is quoted for spaces; on macOS the plugin clears the quarantine flag on its own helper with `xattr -d com.apple.quarantine` if present, ignoring failure.
 - No network access, nothing sent anywhere, no license check.
 
