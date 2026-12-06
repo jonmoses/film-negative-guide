@@ -87,15 +87,20 @@ jobs:
         run: pnpm -C app exec vitest run
 
       - name: Type check
+        # Run after an earlier test step fails too, so one run shows every failure.
+        if: ${{ !cancelled() }}
         run: pnpm -C app exec tsc --noEmit
 
       - name: Rust tests
+        if: ${{ !cancelled() }}
         run: cargo test --workspace
 
       - name: LibRaw decode of a real RAW under a non-ASCII folder
+        if: ${{ !cancelled() }}
         run: cargo test -p fng-engine raw_sample -- --ignored --nocapture
 
       - name: CLI smoke (decode, detect, convert) under a non-ASCII folder
+        if: ${{ !cancelled() }}
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "Zoë Ünïcødé 写真"
           New-Item -ItemType Directory -Force "$dir\in" | Out-Null
@@ -117,6 +122,7 @@ jobs:
           if ((Get-ChildItem "$dir\batch" -File).Count -lt 2) { throw "batch wrote fewer than 2 files" }
 
       - name: Build the installer (NSIS)
+        if: ${{ !cancelled() }}
         run: pnpm -C app tauri build --bundles nsis
 
       - name: Check the installer is self-contained

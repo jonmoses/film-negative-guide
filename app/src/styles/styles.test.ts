@@ -16,7 +16,7 @@ function cssFiles(dir: string): string[] {
   });
 }
 
-const files = cssFiles(SRC).map((p) => ({ name: relative(SRC, p) as string, text: readFileSync(p, "utf8") as string }));
+const files = cssFiles(SRC).map((p) => ({ name: (relative(SRC, p) as string).split("\\").join("/"), text: readFileSync(p, "utf8") as string }));
 
 describe("styles", () => {
   it("finds the style sheets", () => {
