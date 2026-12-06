@@ -29,6 +29,8 @@
 .xs-form small { display: block; margin-top: 3px; font-size: 11px; }
 .xs-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .xs-folder .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 11px; }
+.xs-arrange { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.xs-arrange .mono { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .xs-run { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; }
 .xs-prog { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
 .xs-done { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }

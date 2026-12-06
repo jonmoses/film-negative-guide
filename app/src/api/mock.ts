@@ -1,3 +1,4 @@
+import { rollFolderName } from "../lib/rollFolder";
 import type {
   Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollSummary,
   ScanMeta, Settings, Stage, Tuning,
@@ -245,7 +246,7 @@ export const mockApi: Api = {
     return [];
   },
   async pickFolder() {
-    return null;
+    return "/Users/me/Desktop/Scans";
   },
   async revealPath() {},
   async importFiles(paths, target: ImportTarget, onProgress): Promise<ImportOutcome> {
@@ -400,7 +401,7 @@ export const mockApi: Api = {
     });
     return { files: frames.length, bytes: frames.reduce((s, f) => s + f.bytes, 0), free_bytes: 412_000_000_000, frames };
   },
-  async exportFrames(rollId, frameIds, preset, destDir, onProgress) {
+  async exportFrames(rollId, frameIds, preset, destDir, rollFolder, onProgress) {
     const gen = generation;
     state.cancel.export = false;
     const roll = findRoll(rollId);
@@ -425,7 +426,7 @@ export const mockApi: Api = {
       frame.exported_at = new Date().toISOString();
       onProgress(emit(frame, "done", files.length, files.length / total, Date.now() - t0));
     }
-    const dest_dir = destDir ?? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}`;
+    const dest_dir = destDir === null ? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}` : rollFolder ? `${destDir}/${rollFolderName(roll.name)}` : destDir;
     return { dest_dir, files, canceled };
   },
 };

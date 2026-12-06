@@ -156,9 +156,10 @@ pub async fn export_frames(
     frame_ids: Vec<String>,
     preset: ExportPreset,
     dest_dir: Option<PathBuf>,
+    roll_folder: bool,
 ) -> Result<ExportOutcome, String> {
     blocking(app, move |st, app| {
-        pipeline::export_pipeline(st, &roll_id, &frame_ids, &preset, dest_dir, |p| {
+        pipeline::export_pipeline(st, &roll_id, &frame_ids, &preset, dest_dir, roll_folder, |p| {
             let _ = app.emit("export-progress", p);
         })
     })

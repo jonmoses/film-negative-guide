@@ -118,7 +118,7 @@ describe("ExportStep", () => {
     fireEvent.change(screen.getByLabelText("Naming"), { target: { value: "{roll}-{frame}" } });
     click("Export 2 frames");
     await waitFor(() => expect(screen.getByText("Exported 2 files")).toBeInTheDocument(), { timeout: 3000 });
-    expect(spy).toHaveBeenCalledWith("roll-1", ["f2", "f5"], { ...HQ, name: "Custom", builtin: false, naming: "{roll}-{frame}" }, null, expect.any(Function));
+    expect(spy).toHaveBeenCalledWith("roll-1", ["f2", "f5"], { ...HQ, name: "Custom", builtin: false, naming: "{roll}-{frame}" }, null, false, expect.any(Function));
   });
 
   it("Cancel calls cancelJob and shows the canceled message", async () => {
@@ -186,5 +186,49 @@ describe("ExportStep", () => {
     await waitFor(() => expect(screen.getByText("Exported 1 files")).toBeInTheDocument());
     click("Show in Finder");
     expect(reveal).toHaveBeenCalledWith("/tmp/out");
+  });
+
+  it("no chosen folder: no Arrange switch and destDir null", async () => {
+    const spy = vi.spyOn(mockApi, "exportFrames");
+    render(<ExportStep />);
+    expect(screen.queryByRole("radiogroup", { name: "Arrange" })).toBeNull();
+    click("Export 11 frames");
+    await waitFor(() => expect(screen.getByText("Exported 11 files")).toBeInTheDocument(), { timeout: 3000 });
+    expect(spy.mock.calls[0][3]).toBeNull();
+  });
+
+  it("chosen folder: Roll folder by default, This folder goes straight in", async () => {
+    vi.spyOn(mockApi, "pickFolder").mockResolvedValue("/tmp/out");
+    const spy = vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/tmp/out/Gold 200 Test", files: ["a.tif"], canceled: false });
+    render(<ExportStep />);
+    click("Choose…");
+    await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Arrange" })).toBeInTheDocument());
+    expect(screen.getByRole("radio", { name: "Roll folder" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("xs-final")).toHaveTextContent(/^\/tmp\/out\/Gold 200 Test$/);
+    click("Export 11 frames");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(spy.mock.calls[0][3]).toBe("/tmp/out");
+    expect(spy.mock.calls[0][4]).toBe(true);
+    await waitFor(() => expect(screen.getByText("Exported 1 files")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("radio", { name: "This folder" }));
+    expect(screen.getByTestId("xs-final")).toHaveTextContent(/^\/tmp\/out$/);
+    click("Export 11 frames");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(spy.mock.calls[1][4]).toBe(false);
+  });
+
+  it("restores the chosen folder and the Arrange choice after remounting", async () => {
+    vi.spyOn(mockApi, "pickFolder").mockResolvedValue("/tmp/out");
+    const first = render(<ExportStep />);
+    click("Choose…");
+    await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Arrange" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("radio", { name: "This folder" }));
+    first.unmount();
+    render(<ExportStep />);
+    expect(screen.getByRole("radio", { name: "This folder" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("xs-final")).toHaveTextContent(/^\/tmp\/out$/);
+    click("Default");
+    expect(localStorage.getItem("fng.export.dest")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Arrange" })).toBeNull();
   });
 });

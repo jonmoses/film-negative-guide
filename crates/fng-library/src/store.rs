@@ -32,7 +32,7 @@ fn is_supported_ext(path: &Path) -> bool {
 
 /// Replaces characters not allowed in folder names with `-`, trims, and
 /// falls back to `Untitled Roll` when empty.
-fn sanitize(name: &str) -> String {
+pub fn sanitize(name: &str) -> String {
     let replaced: String = name
         .chars()
         .map(|c| {

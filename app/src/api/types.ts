@@ -48,7 +48,7 @@ export interface Api {
   setLibraryRoot(path: string): Promise<Settings>;
   saveExportPreset(preset: ExportPreset): Promise<Settings>;
   deleteExportPreset(name: string): Promise<Settings>;
-  exportFrames(rollId: Id, frameIds: Id[], preset: ExportPreset, destDir: string | null, onProgress: (p: Progress) => void): Promise<ExportOutcome>;
+  exportFrames(rollId: Id, frameIds: Id[], preset: ExportPreset, destDir: string | null, rollFolder: boolean, onProgress: (p: Progress) => void): Promise<ExportOutcome>;
   renderView(rollId: Id, frameId: Id, view: ViewRequest, override?: AdjustOverride): Promise<Blob>;
   /** x, y normalized 0..1 in the oriented frame. */
   probePixel(rollId: Id, frameId: Id, x: number, y: number, override?: AdjustOverride): Promise<Probe>;

@@ -2,11 +2,23 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { Adjust, ExportEstimate, ExportOutcome, ExportPreset, Frame, Id, Progress } from "../api";
 import { useStore } from "../store";
-import { Menu, Panel, ProgressBar, Section, Thumb, ToolButton, Toolbar, TopBar, sectionKey, type MenuItem } from "../ui";
+import { Menu, Panel, ProgressBar, Section, Segmented, Thumb, ToolButton, Toolbar, TopBar, sectionKey, type MenuItem } from "../ui";
 import { formatBytes, formatEta } from "../lib/format";
+import { rollFolderName } from "../lib/rollFolder";
 import "./export.css";
 
 const ESTIMATE_MS = 200;
+const DEST_KEY = "fng.export.dest";
+const ARRANGE_KEY = "fng.export.arrange";
+type Arrange = "roll" | "flat";
+const ARRANGE: { value: Arrange; label: string }[] = [
+  { value: "roll", label: "Roll folder" },
+  { value: "flat", label: "This folder" },
+];
+const load = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const store = (k: string, v: string | null) => {
+  try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage unavailable */ }
+};
 const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 
 type Fields = Pick<ExportPreset, "format" | "bit_depth" | "quality" | "long_edge" | "naming">;
@@ -35,7 +47,10 @@ export default function ExportStep() {
   const [saving, setSaving] = useState(false);
   const [saveName, setSaveName] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [destDir, setDestDir] = useState<string | null>(null);
+  const [destDir, setDestDirState] = useState<string | null>(() => load(DEST_KEY));
+  const [arrange, setArrangeState] = useState<Arrange>(() => (load(ARRANGE_KEY) === "flat" ? "flat" : "roll"));
+  const setDestDir = (d: string | null) => { setDestDirState(d); store(DEST_KEY, d); };
+  const setArrange = (a: Arrange) => { setArrangeState(a); store(ARRANGE_KEY, a); };
   const [progress, setProgress] = useState<Progress | null>(null);
   const [exporting, setExporting] = useState(false);
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
@@ -94,7 +109,7 @@ export default function ExportStep() {
     setError(null);
     setProgress(null);
     try {
-      setOutcome(await api.exportFrames(roll.id, ids, effective, destDir, setProgress));
+      setOutcome(await api.exportFrames(roll.id, ids, effective, destDir, destDir !== null && arrange === "roll", setProgress));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -127,6 +142,7 @@ export default function ExportStep() {
     if (dir) setDestDir(dir);
   };
 
+  const finalDir = destDir === null ? null : arrange === "roll" ? `${destDir}/${rollFolderName(roll.name)}` : destDir;
   const short = estimate && estimate.free_bytes !== null && estimate.bytes > estimate.free_bytes;
   const more: MenuItem[] = [
     { label: "Adjusted only", onSelect: () => setSelected(new Set(ready.filter(isAdjusted).map((f) => f.id))) },
@@ -247,6 +263,15 @@ export default function ExportStep() {
                   <ToolButton onClick={() => void pickFolder()}>Choose…</ToolButton>
                   {destDir !== null && <ToolButton onClick={() => setDestDir(null)}>Default</ToolButton>}
                 </span>
+                {destDir !== null && (
+                  <>
+                    <span>Arrange</span>
+                    <span className="xs-arrange">
+                      <Segmented label="Arrange" options={ARRANGE} value={arrange} onChange={setArrange} />
+                      <span className="mono dim" data-testid="xs-final" title={finalDir ?? undefined}>{finalDir}</span>
+                    </span>
+                  </>
+                )}
               </div>
             </Section>
           )}

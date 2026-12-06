@@ -71,7 +71,7 @@ describe("mockApi", () => {
     const preset = (await mockApi.getSettings()).export_presets[1];
     const ids = roll.frames.slice(0, 4).map((f) => f.id);
     const events: Progress[] = [];
-    const run = mockApi.exportFrames(roll.id, ids, preset, null, (p) => events.push(p));
+    const run = mockApi.exportFrames(roll.id, ids, preset, null, false, (p) => events.push(p));
     await vi.advanceTimersByTimeAsync(30);
     await mockApi.cancelJob("export");
     await vi.runAllTimersAsync();
