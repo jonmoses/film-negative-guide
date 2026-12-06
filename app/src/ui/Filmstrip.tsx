@@ -9,6 +9,8 @@ export interface FilmstripProps {
   selectedIds: Id[];
   kind: "positive" | "scan";
   badge?: (frame: Frame) => ReactNode;
+  /** A small amber dot on the thumbnail, with this label, when it returns one. */
+  dot?: (frame: Frame) => string | null;
   /** `id` is the frame now shown; `ids` the new multi-selection (always includes `id`). */
   onSelect: (id: Id, ids: Id[]) => void;
   /** Bumps every thumbnail's version, e.g. after an edit. */
@@ -21,7 +23,7 @@ const index2 = (i: number) => String(i + 1).padStart(2, "0");
  * Click selects; Cmd-click toggles membership in `selectedIds`; Shift-click
  * selects the range from the current frame; Left/Right move the selection.
  */
-export function Filmstrip({ frames, selectedId, selectedIds, kind, badge, onSelect, version }: FilmstripProps) {
+export function Filmstrip({ frames, selectedId, selectedIds, kind, badge, dot, onSelect, version }: FilmstripProps) {
   const rollId = useStore((s) => s.roll?.id ?? "");
   const list = useRef<HTMLDivElement>(null);
 
@@ -73,6 +75,7 @@ export function Filmstrip({ frames, selectedId, selectedIds, kind, badge, onSele
       {frames.map((f, i) => {
         const on = f.id === selectedId;
         const multi = !on && selectedIds.includes(f.id);
+        const mark = dot?.(f) ?? null;
         return (
           <div
             key={f.id}
@@ -85,6 +88,7 @@ export function Filmstrip({ frames, selectedId, selectedIds, kind, badge, onSele
             <div className="pic">
               <Thumb rollId={rollId} frameId={f.id} kind={kind} version={version} />
             </div>
+            {mark && <i className="th-dot" role="img" aria-label={mark} title={mark} />}
             <span>
               <em>{index2(i)}</em>
               {badge?.(f)}

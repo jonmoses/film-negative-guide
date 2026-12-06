@@ -2,7 +2,9 @@ export type Id = string;
 export type Point = [number, number];
 export type Triple = [number, number, number];
 export type FrameStatus = "auto" | "needs_review" | "confirmed";
-export interface Geometry { corners: [Point, Point, Point, Point]; inset: number; rotation: 0 | 90 | 180 | 270; flip_h: boolean; status: FrameStatus; confidence: number; straighten: number; flip_v: boolean }
+/** Who set the rotation: nobody yet (older rolls), the detector, nobody because the detector was unsure ("Check rotation"), or the photographer. */
+export type Orientation = "unset" | "auto" | "unsure" | "manual";
+export interface Geometry { corners: [Point, Point, Point, Point]; inset: number; rotation: 0 | 90 | 180 | 270; flip_h: boolean; status: FrameStatus; confidence: number; straighten: number; flip_v: boolean; orientation: Orientation }
 export interface Adjust { vividness: number; exposure: number; brightness: number; temperature: number; tint: number; black_trim: Triple; white_trim: Triple }
 export interface ScanMeta { camera: string; lens: string; iso: number | null; shutter_s: number | null; aperture: number | null; focal_mm: number | null; taken_at: string | null; file_bytes: number }
 export interface Frame { id: Id; file_name: string; width: number; height: number; geometry: Geometry; adjust: Adjust; meta: ScanMeta | null; exported_at: string | null }
@@ -42,6 +44,8 @@ export interface Api {
   setGeometry(rollId: Id, frameId: Id, geometry: Geometry): Promise<void>;
   applyGeometryToRoll(rollId: Id, fromFrameId: Id): Promise<Roll>;
   redetectFrame(rollId: Id, frameId: Id): Promise<Geometry>;
+  /** Judges again which way up every processed frame is, except frames turned by hand ("manual"). Refused while an import or export runs. */
+  autoRotateRoll(rollId: Id): Promise<Roll>;
   setRollAdjust(rollId: Id, adjust: Adjust): Promise<void>;
   setFrameAdjust(rollId: Id, frameId: Id, adjust: Adjust): Promise<void>;
   renderPreview(rollId: Id, frameId: Id, maxEdge: number, override?: AdjustOverride): Promise<Blob>;
