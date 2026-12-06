@@ -1363,6 +1363,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fng-lr"
+version = "0.1.0"
+dependencies = [
+ "fng-engine",
+ "image",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "fng-orient"
 version = "0.1.0"
 dependencies = [

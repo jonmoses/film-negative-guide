@@ -51,6 +51,10 @@ cargo run --release -p fng-cli -- orient <image>...
 FNG_ORIENT_SCANS="<scan>:<scan>" FNG_ORIENT_OUT=<folder> cargo test --release -p fng-app --test orient -- --ignored --nocapture
 ```
 
+## Lightroom Classic plug-in
+
+`lightroom/` holds a Lightroom Classic plug-in that converts negatives in place on the raw, with the `fng-lr` helper (`crates/fng-lr`). `lightroom/build.sh` builds it into `lightroom/dist/FilmNegativeGuide.lrplugin`; lightroom/README.md says how to install, use and test it. The engine's `raw` feature (default on) gates LibRaw; `fng-lr` builds without it.
+
 ## Shortcuts
 
 `mod` is Cmd (Ctrl elsewhere). Keys typed into a text field are ignored except `mod` combinations.
