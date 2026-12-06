@@ -86,6 +86,19 @@ pub enum FrameStatus {
     Confirmed,
 }
 
+/// Who set a frame's `rotation`: nobody yet (older rolls), the detector (`Auto`), nobody because
+/// the detector was unsure (`Unsure`: left as scanned, shown as "Check rotation"), or the
+/// photographer (`Manual`; auto-rotate never changes it).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Orientation {
+    #[default]
+    Unset,
+    Auto,
+    Unsure,
+    Manual,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Geometry {
     /// TL, TR, BR, BL; x and y normalized 0..1 in scan coordinates.
@@ -101,6 +114,8 @@ pub struct Geometry {
     pub straighten: f32,
     #[serde(default)]
     pub flip_v: bool,
+    #[serde(default)]
+    pub orientation: Orientation,
 }
 
 impl Geometry {
@@ -114,6 +129,7 @@ impl Geometry {
             confidence: 0.0,
             straighten: 0.0,
             flip_v: false,
+            orientation: Orientation::Unset,
         }
     }
 }
@@ -213,6 +229,7 @@ mod tests {
         .unwrap();
         assert_eq!(g.straighten, 0.0);
         assert!(!g.flip_v);
+        assert_eq!(g.orientation, Orientation::Unset);
     }
 
     #[test]
@@ -253,6 +270,8 @@ mod tests {
         let s = serde_json::to_string(&Geometry::full()).unwrap();
         assert!(s.contains("\"status\":\"needs_review\""), "{s}");
         assert!(s.contains("\"rotation\":0"), "{s}");
+        assert!(s.contains("\"orientation\":\"unset\""), "{s}");
+        assert_eq!(serde_json::to_string(&Orientation::Unsure).unwrap(), "\"unsure\"");
     }
 
     #[test]
