@@ -1,0 +1,19 @@
+[package]
+name = "fng-lr"
+version = "0.1.0"
+edition = "2021"
+description = "Helper for the Film Negative Guide Lightroom Classic plugin: measures a rendered negative and prints tone curves and a crop as JSON."
+
+[[bin]]
+name = "fng-lr"
+path = "src/main.rs"
+
+[dependencies]
+# No `raw` feature: the helper links no LibRaw and runs with no installed libraries.
+fng-engine = { path = "../fng-engine", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+tempfile = "3"

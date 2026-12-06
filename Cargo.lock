@@ -1277,6 +1277,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fng-lr"
+version = "0.1.0"
+dependencies = [
+ "fng-engine",
+ "image",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
