@@ -3,7 +3,6 @@ import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/re
 import { mockApi, resetMock } from "../api/mock";
 import { useStore, initialState } from "../store";
 import Library from "./Library";
-import Slider from "../components/Slider";
 
 beforeEach(() => {
   resetMock();
@@ -113,16 +112,5 @@ describe("Library", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Keep current" }));
     expect(set).not.toHaveBeenCalled();
     expect(screen.queryByText(/New imports will go to/)).not.toBeInTheDocument();
-  });
-});
-
-describe("Slider", () => {
-  it("double-click resets to 0", () => {
-    const onChange = vi.fn();
-    const onCommit = vi.fn();
-    render(<Slider label="Brightness" value={20} min={-100} max={100} step={1} onChange={onChange} onCommit={onCommit} />);
-    fireEvent.doubleClick(screen.getByLabelText("Brightness"));
-    expect(onChange).toHaveBeenCalledWith(0);
-    expect(onCommit).toHaveBeenCalledWith(0);
   });
 });

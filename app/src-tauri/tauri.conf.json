@@ -14,7 +14,11 @@
       {
         "title": "Film Negative Guide",
         "width": 1280,
-        "height": 820
+        "height": 820,
+        "minWidth": 1180,
+        "minHeight": 760,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {

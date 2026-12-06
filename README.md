@@ -23,7 +23,47 @@ pnpm -C app tauri build --debug --bundles app
 
 # Real-sample check: detects and converts every scan in the folder into target/fng-samples
 FNG_SAMPLES="/Users/jonmoses/film-negative-guide/samples" cargo test -p fng-cli --test samples -- --ignored --nocapture
+
+# Speed check: imports the 36 samples as one roll, then exports 4 frames with Highest Quality
+FNG_SAMPLES="/Users/jonmoses/film-negative-guide/samples" cargo test -p fng-app --test speed -- --ignored --nocapture
 ```
+
+## Speed
+
+Measured with the speed check above (test profile, unoptimized, on the owner's Mac):
+
+| Step | Limit | Measured |
+| --- | --- | --- |
+| Import 36 RAF scans as one roll | 108 s | 46.1 s total, mean `frame_ms` 5029 |
+| Export 4 frames, Highest Quality (16-bit TIFF, full size) | 40 s | 27.6 s |
+
+Import decodes each RAW at half size for its proxy, on 4 threads; only one LibRaw call runs at a time. Export decodes at full size, on 2 threads. The `fng` CLI does the same: `detect`, `convert` and `batch` detect and analyze on a half-size decode and decode at full size only for the written positive.
+
+## Shortcuts
+
+`mod` is Cmd (Ctrl elsewhere). Keys typed into a text field are ignored except `mod` combinations.
+
+| Screen | Key | Action |
+| --- | --- | --- |
+| Frame | Left / Right | Previous / next frame |
+| Frame | Enter | Confirm the frame |
+| Frame | Esc | Deselect the corner |
+| Frame | Tab / Shift+Tab | Next / previous corner (with a corner selected) |
+| Frame | Arrows / Shift+Arrows | Nudge the selected corner 1 / 10 pixels |
+| Frame | L | Loupe |
+| Frame | G | Thirds grid |
+| Frame | P | Show the result |
+| Frame | D | Detect again |
+| Color | Left / Right | Previous / next frame |
+| Color | \ (hold) | Show the negative |
+| Color | Z | Fit / 100% |
+| Color | J | Clipping |
+| Color | G | Grid |
+| Color | I | Readout |
+| Color | mod+Z / Shift+mod+Z | Undo / redo |
+| Color | mod+C / mod+V | Copy / paste the adjustments |
+| Color | Shift+mod+T | Tuning panel |
+| Filmstrip | Left / Right | Previous / next frame |
 
 ## Library layout
 

@@ -113,3 +113,11 @@ kbd { font: 500 11px var(--font-mono); border: 1px solid var(--edge); border-rad
 .hist path.r, .hist path.g, .hist path.b { fill-opacity: .5; }
 .hist line { stroke-width: 1.2; fill: none; vector-effect: non-scaling-stroke; }
 .hist line.white { stroke-dasharray: 3 2; }
+
+/* App root and plain controls (formerly in app.css) */
+.app-root { height: 100%; }
+button { font: inherit; color: inherit; }
+button.primary { font: italic 600 15px var(--font-serif); background: var(--red); color: #1a0603; border: 0; padding: 5px 16px; border-radius: 20px; box-shadow: 0 0 14px rgba(255, 74, 42, .5); cursor: pointer; white-space: nowrap; }
+button.primary:disabled { opacity: .4; cursor: default; box-shadow: none; }
+.error, .library-problem { color: var(--warn); }
+.empty { color: var(--dim); }
