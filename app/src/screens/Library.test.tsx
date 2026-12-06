@@ -7,6 +7,7 @@ import Slider from "../components/Slider";
 
 beforeEach(() => {
   resetMock();
+  localStorage.clear();
   useStore.setState(initialState);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -20,20 +21,59 @@ async function renderLibrary() {
 describe("Library", () => {
   it("lists rolls", async () => {
     await renderLibrary();
-    expect(screen.getByText("Kodak Gold 200")).toBeInTheDocument();
-    expect(screen.getByText("11 frames")).toBeInTheDocument();
+    expect(screen.getByText("KODAK GOLD 200 · 11 FRAMES")).toBeInTheDocument();
+    expect(screen.getByText("9 framed · 0 adjusted · 0 exported · 2 need review")).toBeInTheDocument();
+    expect(screen.getByText("ILFORD HP5 PLUS · 14 FRAMES")).toBeInTheDocument();
+    expect(screen.getByText("11 framed · 0 adjusted · 0 exported · 3 not processed")).toBeInTheDocument();
+    expect(screen.getByText("KODAK PORTRA 400 · 36 FRAMES")).toBeInTheDocument();
+    expect(screen.getByText("36 framed · 5 adjusted · 12 exported")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Scanned \d{4}-\d{2}-\d{2} · /)).toHaveLength(3);
+    expect(screen.getByText(/^3 ROLLS · 61 FRAMES · /)).toBeInTheDocument();
+  });
+
+  it("search filters by stock", async () => {
+    await renderLibrary();
+    fireEvent.change(screen.getByPlaceholderText("Search rolls, stocks, dates"), { target: { value: "gold" } });
+    expect(screen.getByText("Gold 200 Test")).toBeInTheDocument();
+    expect(screen.queryByText("Lisbon")).not.toBeInTheDocument();
+    expect(screen.queryByText("Harbor Walk")).not.toBeInTheDocument();
+  });
+
+  it("sort Name orders alphabetically", async () => {
+    await renderLibrary();
+    fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "name" } });
+    const names = Array.from(document.querySelectorAll(".lib-card .lib-name")).map((n) => n.textContent);
+    expect(names).toEqual(["Gold 200 Test", "Harbor Walk", "Lisbon"]);
+  });
+
+  it("List view shows a table and survives a remount", async () => {
+    await renderLibrary();
+    fireEvent.click(screen.getByRole("radio", { name: "List" }));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+    expect(localStorage.getItem("fng.libraryView")).toBe("list");
+    cleanup();
+    render(<Library />);
+    await screen.findByText("Gold 200 Test");
+    expect(screen.getByRole("table")).toBeInTheDocument();
+  });
+
+  it("opens a roll with frames to review in frame", async () => {
+    await renderLibrary();
+    fireEvent.click(screen.getByText("Gold 200 Test"));
+    await waitFor(() => expect(useStore.getState().screen).toBe("frame"));
   });
 
   it("opens a roll on click", async () => {
     await renderLibrary();
-    fireEvent.click(screen.getByText("Gold 200 Test"));
+    fireEvent.click(screen.getByText("Lisbon"));
     await waitFor(() => expect(useStore.getState().screen).toBe("color"));
-    expect(useStore.getState().roll?.id).toBe("roll-1");
+    expect(useStore.getState().roll?.id).toBe("roll-2");
   });
 
   it("Import goes to import", async () => {
     await renderLibrary();
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import scans" }));
     expect(useStore.getState().screen).toBe("import");
   });
 
