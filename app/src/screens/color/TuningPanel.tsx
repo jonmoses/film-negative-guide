@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../api";
 import type { AnalysisView, ClipRule, Tuning } from "../../api";
 import { useStore } from "../../store";
-import { NumberField, Segmented } from "../../ui";
+import { Segmented, Slider } from "../../ui";
 
 export interface TuningPanelProps {
   view: AnalysisView | null;
@@ -24,6 +24,8 @@ export default function TuningPanel({ view, onTuned }: TuningPanelProps) {
   const setSettings = useStore((s) => s.setSettings);
   const loadSettings = useStore((s) => s.loadSettings);
   const tuning = settings?.tuning ?? null;
+  // The percentile while its slider is dragged; it applies on release.
+  const [edge, setEdge] = useState<number | null>(null);
 
   useEffect(() => {
     if (!settings) void loadSettings();
@@ -45,20 +47,24 @@ export default function TuningPanel({ view, onTuned }: TuningPanelProps) {
             <span className="dim">Loading…</span>
           )}
         </div>
-        <label className="cv-tuning-field">
-          <span>Edge percentile</span>
-          {tuning && (
-            <NumberField
+        {tuning && (
+          <div className="cv-tuning-field">
+            <Slider
               label="Edge percentile"
-              value={tuning.edge_percentile}
+              value={edge ?? tuning.edge_percentile}
               min={0.01}
               max={5}
               step={0.01}
               decimals={2}
-              onCommit={(v) => void apply({ ...tuning, edge_percentile: v })}
+              neutral={0.1}
+              onChange={setEdge}
+              onCommit={(v) => {
+                if (v === tuning.edge_percentile) setEdge(null);
+                else void apply({ ...tuning, edge_percentile: v }).finally(() => setEdge(null));
+              }}
             />
-          )}
-        </label>
+          </div>
+        )}
         <table className="cv-table">
           <thead>
             <tr>

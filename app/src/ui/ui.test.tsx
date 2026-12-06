@@ -1,40 +1,11 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { useState } from "react";
-import { NumberField, Slider, Segmented, Filmstrip, Menu, Section, type MenuItem } from "./index";
+import { Slider, Segmented, Filmstrip, Menu, Section, type MenuItem } from "./index";
 import type { Frame, Id } from "../api";
 import { useStore, initialState } from "../store";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-
-describe("NumberField", () => {
-  const setup = (props: Partial<Parameters<typeof NumberField>[0]> = {}) => {
-    const onCommit = vi.fn();
-    render(<NumberField label="Value" value={1} min={0} max={10} step={0.1} decimals={1} onCommit={onCommit} {...props} />);
-    return { onCommit, input: screen.getByRole("textbox", { name: "Value" }) as HTMLInputElement };
-  };
-
-  it("clamps to max on Enter", () => {
-    const { onCommit, input } = setup();
-    fireEvent.change(input, { target: { value: "12" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(onCommit).toHaveBeenCalledWith(10);
-  });
-
-  it("keeps the old value for a non-number", () => {
-    const { onCommit, input } = setup();
-    fireEvent.change(input, { target: { value: "abc" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(input.value).toBe("1.0");
-  });
-
-  it("steps with ArrowUp", () => {
-    const { onCommit, input } = setup();
-    fireEvent.keyDown(input, { key: "ArrowUp" });
-    expect(onCommit).toHaveBeenCalledWith(1.1);
-  });
-});
 
 describe("Slider", () => {
   it("double-click commits neutral", () => {
@@ -42,6 +13,37 @@ describe("Slider", () => {
     render(<Slider label="Exposure" value={1.5} min={-3} max={3} step={0.05} decimals={2} neutral={0} onChange={() => {}} onCommit={onCommit} />);
     fireEvent.doubleClick(screen.getByRole("slider", { name: "Exposure" }));
     expect(onCommit).toHaveBeenCalledWith(0);
+  });
+
+  it("shows the value as a read-only readout, not a textbox", () => {
+    render(<Slider label="Tint" value={12} min={-100} max={100} step={1} neutral={0} onChange={() => {}} onCommit={() => {}} />);
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
+    const out = screen.getByLabelText("Tint value");
+    expect(out.tagName).toBe("OUTPUT");
+    expect(out).toHaveTextContent("12");
+  });
+
+  it("signs the readout when asked", () => {
+    const show = (value: number) => {
+      cleanup();
+      render(<Slider label="Exposure" value={value} min={-3} max={3} step={0.05} decimals={2} neutral={0} signed onChange={() => {}} onCommit={() => {}} />);
+      return screen.getByLabelText("Exposure value").textContent;
+    };
+    expect(show(0.35)).toBe("+0.35");
+    expect(show(-0.5)).toBe("−0.50");
+    expect(show(0)).toBe("0.00");
+  });
+
+  it("commits a keyboard move on key release", () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    render(<Slider label="Tint" value={0} min={-100} max={100} step={1} neutral={0} onChange={onChange} onCommit={onCommit} />);
+    const s = screen.getByRole("slider", { name: "Tint" });
+    fireEvent.change(s, { target: { value: "5" } });
+    expect(onChange).toHaveBeenCalledWith(5);
+    fireEvent.keyUp(s, { key: "ArrowRight" });
+    expect(onCommit).toHaveBeenCalledWith(5);
   });
 });
 

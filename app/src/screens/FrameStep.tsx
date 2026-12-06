@@ -3,11 +3,11 @@ import { api } from "../api";
 import type { Frame, Geometry, Id } from "../api";
 import { useStore } from "../store";
 import {
-  Filmstrip, KeyValue, Menu, NumberField, Panel, ProgressBar, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton,
+  Filmstrip, KeyValue, Menu, Panel, ProgressBar, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton,
   Toolbar, TopBar, sectionKey, type MenuItem,
 } from "../ui";
 import { formatEta } from "../lib/format";
-import { moveCorner, nudge } from "../lib/geometry";
+import { nudge } from "../lib/geometry";
 import { shortcutKey } from "../lib/shortcuts";
 import CornerEditor from "./frame/CornerEditor";
 import "./frame/frame.css";
@@ -196,15 +196,6 @@ export default function FrameStep() {
     if (!frame) return "";
     const [x, y] = g.corners[i];
     return `${Math.round(x * frame.width)}, ${Math.round(y * frame.height)}`;
-  };
-
-  const typeCorner = (i: number, axis: 0 | 1, px: number) => {
-    const f = currentFrame();
-    if (!f || isPending(f)) return;
-    const p = [...f.geometry.corners[i]] as [number, number];
-    p[axis] = px / (axis === 0 ? f.width : f.height);
-    const next = { ...f.geometry, corners: moveCorner(f.geometry.corners, i, p) };
-    commit(`Corner ${CORNERS[i]}`, cornerDetail(next, i), next, f.geometry);
   };
 
   const nudgeCorner = (i: number, dx: number, dy: number) => {
@@ -464,7 +455,7 @@ export default function FrameStep() {
             />
           </Section>
           <Section title="Corners" aside="px" collapsible defaultOpen={false} storageKey={sectionKey("frame", "Corners")}>
-            <p className="fs-hint">Arrow keys nudge the selected corner; Tab moves to the next.</p>
+            <p className="fs-hint">Drag a corner, or select one and nudge it with the arrow keys; Tab moves to the next.</p>
             <table className="fs-corners">
               <thead>
                 <tr><th /><th>X</th><th>Y</th></tr>
@@ -481,15 +472,7 @@ export default function FrameStep() {
                     {([0, 1] as const).map((axis) => (
                       <td key={axis}>
                         {frame && ready ? (
-                          <NumberField
-                            label={`${name} ${axis === 0 ? "X" : "Y"}`}
-                            value={px[i][axis]}
-                            min={0}
-                            max={axis === 0 ? frame.width : frame.height}
-                            step={1}
-                            decimals={0}
-                            onCommit={(v) => typeCorner(i, axis, v)}
-                          />
+                          px[i][axis]
                         ) : (
                           <span className="dim">—</span>
                         )}

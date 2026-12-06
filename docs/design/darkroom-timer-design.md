@@ -40,7 +40,7 @@ Removed tokens: `--deep`, `--edge`, `--hi`, `--sel` (replaced by the ones above)
 ### Parts
 
 - **Step switch**: three keys in a black track; the current one is solid red with dark text (`#120503`). No roman numerals.
-- **Readout**: slider value in a black box, red mono text with the glow; still a typed field on click.
+- **Readout**: slider value in a black box, red mono text with the glow; read-only, never typed (adjustments are slider or curve only).
 - **Buttons**: `--raise` fill, 6px radius, no border. Quiet buttons (Undo, Redo, Library): no fill, `--dim` text. One main action per screen (Confirm, Export, Import scans): solid red, dark text, no glow.
 - **Status line**: amber mono, one line, top border.
 - **Title bar**: the 28px bar from the last fix stays, restyled to these tokens (text in `--dim`, sans, no capitals).

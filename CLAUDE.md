@@ -27,6 +27,7 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 - The stage behind a photo is flat neutral gray.
 - One typeface, IBM Plex Sans, at 11, 13 or 15px (larger only for a screen title or countdown); numbers use tabular figures, not a monospace font. No italics, no uppercase labels.
 - Less-used controls live in each screen's More menu.
+- Adjustments are never typed: sliders (later curves) only; values are read-only readouts.
 
 ## Git
 - No commit message carries a Co-Authored-By or Claude-Session trailer.
