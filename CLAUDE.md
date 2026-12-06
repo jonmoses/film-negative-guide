@@ -23,8 +23,10 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 - A new field in `roll.json` or `config.json` carries a serde default, so older files load.
 
 ## Interface
-- docs/design/lights-on-pro.html is the visual reference.
-- The stage behind a photo is neutral gray; red glow only in Library and Import.
+- docs/design/darkroom-timer.html (option C) is the visual reference; docs/design/darkroom-timer-design.md says what moved where.
+- The stage behind a photo is flat neutral gray.
+- Fraunces only on Library roll names; no italics, no uppercase labels.
+- Less-used controls live in each screen's More menu.
 
 ## Git
 - No commit message carries a Co-Authored-By or Claude-Session trailer.
