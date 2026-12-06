@@ -3,26 +3,19 @@ import { api } from "../api";
 import type { Frame, Geometry, Id } from "../api";
 import { useStore } from "../store";
 import {
-  Filmstrip, KeyValue, Menu, Panel, ProgressBar, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton,
-  Toolbar, TopBar, sectionKey, type MenuItem,
+  Filmstrip, KeyValue, Menu, Panel, ProgressBar, Section, Slider, StatusBar, ToggleButton, ToolButton,
+  Toolbar, TopBar, ZoomControls, sectionKey, zoomKeys, type MenuItem,
 } from "../ui";
 import { formatEta } from "../lib/format";
 import { nudge } from "../lib/geometry";
 import { shortcutKey } from "../lib/shortcuts";
+import { PROXY_EDGE, percent, type Zoom } from "../lib/zoom";
 import CornerEditor from "./frame/CornerEditor";
 import "./frame/frame.css";
 
-type Zoom = "fit" | "1" | "2";
-
-const PROXY_EDGE = 1600;
 const SAVE_MS = 300;
 const SIZE_MS = 150;
 const CORNERS = ["TL", "TR", "BR", "BL"];
-const ZOOMS: { value: Zoom; label: string }[] = [
-  { value: "fit", label: "Fit" },
-  { value: "1", label: "100%" },
-];
-const ZOOM_LABELS: Record<Zoom, string> = { fit: "Fit", "1": "100%", "2": "200%" };
 
 const index2 = (i: number) => String(i + 1).padStart(2, "0");
 const isPending = (f: Frame) => f.width === 0;
@@ -56,6 +49,8 @@ export default function FrameStep() {
   const undo = useStore((s) => s.undo);
 
   const [zoom, setZoom] = useState<Zoom>("fit");
+  const [fit, setFit] = useState<number | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const [loupe, setLoupe] = useState(true);
   const [thirds, setThirds] = useState(true);
   const [showResult, setShowResult] = useState(false);
@@ -285,7 +280,10 @@ export default function FrameStep() {
   };
 
   // Keys.
+  const zoomRef = useRef({ zoom, fit });
+  zoomRef.current = { zoom, fit };
   const keys: Record<string, () => void> = {
+    ...zoomKeys(() => zoomRef.current, setZoom),
     Escape: () => setCorner(null),
     Enter: confirm,
     l: () => setLoupe((v) => !v),
@@ -340,7 +338,6 @@ export default function FrameStep() {
   };
   const aspect = frame && frame.width > 0 ? frame.width / frame.height : 1.5;
   const proxyHeight = aspect >= 1 ? PROXY_EDGE / aspect : PROXY_EDGE;
-  const scale = zoom === "fit" ? null : proxyHeight * Number(zoom);
   const g = frame?.geometry;
   const px = g && frame ? g.corners.map(([x, y]) => [Math.round(x * frame.width), Math.round(y * frame.height)]) : [];
   const status = frame ? statusOf(frame) : null;
@@ -351,7 +348,6 @@ export default function FrameStep() {
   const more: MenuItem[] = [
     { kind: "toggle", label: "Loupe", hint: "L", checked: loupe, onSelect: () => setLoupe((v) => !v) },
     { kind: "toggle", label: "Thirds", hint: "G", checked: thirds, onSelect: () => setThirds((v) => !v) },
-    { kind: "toggle", label: "Zoom to 200%", checked: zoom === "2", onSelect: () => setZoom((z) => (z === "2" ? "fit" : "2")) },
     { kind: "separator" },
     { label: "Re-detect", hint: "D", onSelect: () => void redetect(), disabled: !ready },
     { label: "Re-detect all", onSelect: () => void redetectAll() },
@@ -372,7 +368,7 @@ export default function FrameStep() {
         }
       />
       <Toolbar label="Frame tools">
-        <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
+        <ZoomControls zoom={zoom} fit={fit ?? 1} onChange={setZoom} disabled={fit === null || !ready || showResult} />
         <ToggleButton pressed={showResult} onChange={setShowResult} hint="P">Show result</ToggleButton>
         <span className="spacer" />
         <span className="mono dim">
@@ -417,7 +413,7 @@ export default function FrameStep() {
               )}
             </div>
           )}
-          <div className={zoom === "fit" ? "fs-stage fit" : "fs-stage"}>
+          <div ref={stageRef} className={zoom === "fit" || showResult ? "fs-stage fit" : "fs-stage"}>
             {frame && !ready && <p className="fs-empty">This scan is not processed yet.</p>}
             {frame && ready && showResult && (
               <div className="fs-result">{resultUrl && <img src={resultUrl} alt={`Result of frame ${index2(index)}`} />}</div>
@@ -432,7 +428,11 @@ export default function FrameStep() {
                 onSelect={setCorner}
                 loupe={loupe}
                 thirds={thirds}
-                scale={scale}
+                zoom={zoom}
+                onZoom={setZoom}
+                onFit={setFit}
+                unit={proxyHeight}
+                stageRef={stageRef}
                 onChange={(next) => {
                   replaceGeometry(frame.id, next);
                   schedule(roll.id, frame.id, next);
@@ -555,7 +555,7 @@ export default function FrameStep() {
       />
       <StatusBar
         left={[
-          `${ZOOM_LABELS[zoom]} · ${frame ? `${frame.width} × ${frame.height}` : "—"} px`,
+          `${zoom === "fit" ? `Fit${fit === null ? "" : ` · ${percent(fit)}`}` : percent(zoom)} · ${frame ? `${frame.width} × ${frame.height}` : "—"} px`,
           corner !== null ? `Corner ${CORNERS[corner]} selected` : "No corner selected",
         ]}
         right={["Tab next corner", "arrows 1 px · ⇧ 10 px", "Esc clear corner", "↵ confirm"]}
