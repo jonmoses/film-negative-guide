@@ -244,8 +244,8 @@ export default function Viewer({ rollId, frameId, override, version = "", zoom, 
         )}
         {mode === "split" && (
           <>
-            <span className="cv-lbl l">AFTER</span>
-            <span className="cv-lbl r">BEFORE</span>
+            <span className="cv-lbl l">After</span>
+            <span className="cv-lbl r">Before</span>
             <i
               className="cv-split"
               role="separator"

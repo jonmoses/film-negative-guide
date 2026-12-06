@@ -3,8 +3,8 @@ import { api } from "../api";
 import type { Adjust, AdjustOverride, AnalysisView, Frame, Id, Roll, Triple } from "../api";
 import { useStore } from "../store";
 import {
-  Filmstrip, Histogram, KeyValue, Panel, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton, Toolbar, TopBar,
-  type HistogramMode,
+  Filmstrip, Histogram, KeyValue, Menu, Panel, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton, Toolbar, TopBar,
+  sectionKey, type HistogramMode, type MenuItem,
 } from "../ui";
 import { formatBytes, formatShutter } from "../lib/format";
 import { latestOnly } from "../lib/latest";
@@ -25,14 +25,12 @@ const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0,
 
 const ZOOMS: { value: ZoomKey; label: string }[] = [
   { value: "fit", label: "Fit" },
-  { value: "0.5", label: "50%" },
   { value: "1", label: "100%" },
-  { value: "2", label: "200%" },
 ];
-const MODES: { value: ViewMode; label: string }[] = [
-  { value: "positive", label: "Positive" },
-  { value: "negative", label: "Negative" },
-  { value: "split", label: "Split" },
+const ZOOM_LABELS: Record<ZoomKey, string> = { fit: "Fit", "0.5": "50%", "1": "100%", "2": "200%" };
+const SCOPES: { value: Scope; label: string }[] = [
+  { value: "roll", label: "Roll" },
+  { value: "frame", label: "Frame" },
 ];
 const HIST_MODES: { value: HistogramMode; label: string }[] = [
   { value: "rgb", label: "RGB" },
@@ -42,11 +40,12 @@ const HIST_MODES: { value: HistogramMode; label: string }[] = [
 ];
 const SLIDERS: { key: SliderKey; label: string; min: number; max: number; step: number; decimals: number }[] = [
   { key: "exposure", label: "Exposure", min: -3, max: 3, step: 0.05, decimals: 2 },
-  { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, decimals: 1 },
   { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1, decimals: 0 },
   { key: "temperature", label: "Temperature", min: -100, max: 100, step: 1, decimals: 0 },
   { key: "tint", label: "Tint", min: -100, max: 100, step: 1, decimals: 0 },
+  { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, decimals: 1 },
 ];
+const key = (title: string) => sectionKey("color", title);
 
 const isPending = (f: Frame) => f.width === 0;
 const sameAdjust = (a: Adjust, b: Adjust) => JSON.stringify(a) === JSON.stringify(b);
@@ -358,6 +357,7 @@ export default function ColorStep() {
     j: () => setClipping((v) => !v),
     g: () => setGrid((v) => !v),
     i: () => setReadout((v) => !v),
+    n: () => setView((v) => (v === "negative" ? "positive" : "negative")),
     "mod+z": () => void undo(),
     "shift+mod+z": () => void redo(),
     "mod+c": copy,
@@ -412,7 +412,22 @@ export default function ColorStep() {
   const status = frame ? statusOf(frame) : null;
   const g = frame?.geometry;
   const tuning = settings?.tuning;
-  const zoomLabel = ZOOMS.find((z) => z.value === zoom)!.label;
+  const zoomLabel = ZOOM_LABELS[zoom];
+
+  const more: MenuItem[] = [
+    { kind: "toggle", label: "Clipping overlay", hint: "J", checked: clipping, onSelect: () => setClipping((v) => !v) },
+    { kind: "toggle", label: "Grid", hint: "G", checked: grid, onSelect: () => setGrid((v) => !v) },
+    { kind: "toggle", label: "Pixel readout", hint: "I", checked: readout, onSelect: () => setReadout((v) => !v) },
+    { kind: "toggle", label: "Show negative", hint: "N", checked: view === "negative", onSelect: () => setView((v) => (v === "negative" ? "positive" : "negative")) },
+    { kind: "toggle", label: "Zoom to 200%", checked: zoom === "2", onSelect: () => setZoom((z) => (z === "2" ? "fit" : "2")) },
+    { kind: "separator" },
+    { label: "Copy settings", hint: "⌘C", onSelect: copy, disabled: !frame },
+    { label: "Paste settings", hint: "⌘V", onSelect: paste, disabled: !frame || !clipboard },
+    { label: "Sync to selected frames", onSelect: () => void syncToSelected(), disabled: others.length === 0 },
+    { kind: "separator" },
+    { label: "Auto points", onSelect: autoPoints, disabled: !frame },
+    { label: scope === "roll" ? "Reset roll" : "Reset frame", onSelect: reset, disabled: !frame },
+  ];
 
   return (
     <div className="cs">
@@ -422,71 +437,26 @@ export default function ColorStep() {
         step="color"
         onStep={leaving}
         right={
-          <button type="button" className="pill" onClick={() => leaving("library")}>
+          <button type="button" className="tool quiet" onClick={() => leaving("library")}>
             Library
           </button>
         }
       />
       <Toolbar label="Color tools">
         <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
-        <Segmented label="View" options={MODES} value={view} onChange={setView} />
-        <ToggleButton pressed={clipping} onChange={setClipping} hint="J">Clipping</ToggleButton>
-        <ToggleButton pressed={grid} onChange={setGrid} hint="G">Grid</ToggleButton>
-        <ToggleButton pressed={readout} onChange={setReadout} hint="I">Readout</ToggleButton>
+        <ToggleButton pressed={view === "split"} onChange={(on) => setView(on ? "split" : "positive")}>Before / After</ToggleButton>
         <span className="spacer" />
         <span className="mono dim cs-file">{frame?.file_name ?? ""}</span>
         <span className="spacer" />
-        <ToolButton onClick={() => void undo()} disabled={cursor === 0}>
+        <ToolButton className="quiet" onClick={() => void undo()} disabled={cursor === 0}>
           <span aria-hidden="true">↶ </span>Undo
         </ToolButton>
-        <ToolButton onClick={() => void redo()} disabled={cursor >= history.length}>
+        <ToolButton className="quiet" onClick={() => void redo()} disabled={cursor >= history.length}>
           <span aria-hidden="true">↷ </span>Redo
         </ToolButton>
-        <ToolButton hint="⌘C" onClick={copy} disabled={!frame}>Copy</ToolButton>
-        <ToolButton hint="⌘V" onClick={paste} disabled={!frame || !clipboard}>Paste</ToolButton>
-        <ToolButton onClick={reset} disabled={!frame}>{scope === "roll" ? "Reset roll" : "Reset frame"}</ToolButton>
+        <Menu items={more} />
       </Toolbar>
       <div className="cs-body">
-        <Panel side="left">
-          <Section title="Scan">
-            <KeyValue
-              rows={[
-                ["Camera", frame?.meta?.camera || "—"],
-                ["Lens", frame?.meta?.lens || "—"],
-                ["Exposure", frame ? exposureOf(frame) : "—"],
-                ["Scanned", formatTaken(frame?.meta?.taken_at)],
-                ["Sensor", frame && ready ? `${frame.width} × ${frame.height}` : "—"],
-                ["Frame", size ? `${size[0]} × ${size[1]}` : "—"],
-                ["File", frame ? fileOf(frame) : "—"],
-              ]}
-            />
-          </Section>
-          <Section title="Frame edges" aside={status ? <span className={status.className}>{status.label.toLowerCase()}</span> : undefined}>
-            <KeyValue
-              rows={[
-                ["Status", status?.label ?? "—"],
-                ["Confidence", g && ready ? g.confidence.toFixed(2) : "—"],
-                ["Rotation", g && ready ? `${g.rotation}°` : "—"],
-                ["Inset", g && ready ? `${(g.inset * 100).toFixed(1)}%` : "—"],
-                ["Straighten", g && ready ? `${signed(g.straighten, 1)}°` : "—"],
-              ]}
-            />
-          </Section>
-          <div className="grow cs-history">
-            <Section title="History" aside={String(history.length)}>
-              <ul className="hl" aria-label="History">
-                {history.map((h, i) => (
-                  <li key={i} className={i === cursor - 1 ? "on" : i >= cursor ? "undone" : undefined}>
-                    <button type="button" aria-current={i === cursor - 1 ? "true" : undefined} onClick={() => void travel(i + 1)}>
-                      <span>{h.label}</span>
-                      <span className="mono">{h.detail}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          </div>
-        </Panel>
         <div className="cs-center">
           {frame && ready ? (
             <Viewer
@@ -507,24 +477,17 @@ export default function ColorStep() {
               <p className="cs-empty">{frame ? "This scan is not processed yet." : "No frames."}</p>
             </div>
           )}
-          {tuningOpen && <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />}
         </div>
         <Panel side="right">
-          <Section title="Histogram" aside={<Segmented label="Histogram channels" options={HIST_MODES} value={histMode} onChange={setHistMode} />}>
+          <section className="cs-hist">
             <Histogram view={analysis} mode={histMode} />
-            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onCommit={pointCommit} />
-            <p className="cs-note mono">Points are typeable. Red = your trim on top of auto.</p>
-          </Section>
+            <div className="cs-hist-modes">
+              <Segmented label="Histogram channels" options={HIST_MODES} value={histMode} onChange={setHistMode} />
+            </div>
+          </section>
           <Section
-            title={
-              <span className="cs-scope" role="group" aria-label="Scope">
-                {roll.kind === "roll" && (
-                  <button type="button" aria-pressed={scope === "roll"} onClick={() => setMode("roll")}>Whole roll</button>
-                )}
-                <button type="button" aria-pressed={scope === "frame"} onClick={() => setMode("frame")}>This frame</button>
-              </span>
-            }
-            aside="roll + frame"
+            title="Adjust"
+            aside={<Segmented label="Scope" options={roll.kind === "roll" ? SCOPES : SCOPES.slice(1)} value={scope} onChange={setMode} />}
           >
             {SLIDERS.map((s) => (
               <Slider
@@ -542,11 +505,56 @@ export default function ColorStep() {
               />
             ))}
           </Section>
-          <div className="cs-btns">
-            <ToolButton onClick={autoPoints} disabled={!frame}>Auto points</ToolButton>
-            <ToolButton onClick={() => void syncToSelected()} disabled={others.length === 0}>Sync to selected</ToolButton>
-          </div>
-          <button type="button" className="cta" onClick={() => leaving("export")}>Next: Export</button>
+          <Section title="Black and white points" collapsible defaultOpen={false} storageKey={key("Black and white points")}>
+            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onCommit={pointCommit} />
+            <p className="cs-note">Points are typeable. Red is your trim on top of auto.</p>
+          </Section>
+          <Section
+            title="Scan details"
+            aside={status ? <span className={status.className}>{status.label}</span> : undefined}
+            collapsible
+            defaultOpen={false}
+            storageKey={key("Scan details")}
+          >
+            <KeyValue
+              rows={[
+                ["Camera", frame?.meta?.camera || "—"],
+                ["Lens", frame?.meta?.lens || "—"],
+                ["Exposure", frame ? exposureOf(frame) : "—"],
+                ["Scanned", formatTaken(frame?.meta?.taken_at)],
+                ["Sensor", frame && ready ? `${frame.width} × ${frame.height}` : "—"],
+                ["Frame", size ? `${size[0]} × ${size[1]}` : "—"],
+                ["File", frame ? fileOf(frame) : "—"],
+                ["Edges", status?.label ?? "—"],
+                ["Confidence", g && ready ? g.confidence.toFixed(2) : "—"],
+                ["Rotation", g && ready ? `${g.rotation}°` : "—"],
+                ["Inset", g && ready ? `${(g.inset * 100).toFixed(1)}%` : "—"],
+                ["Straighten", g && ready ? `${signed(g.straighten, 1)}°` : "—"],
+              ]}
+            />
+          </Section>
+          <Section
+            title="History"
+            aside={history.length === 1 ? "1 step" : `${history.length} steps`}
+            collapsible
+            defaultOpen={false}
+            storageKey={key("History")}
+          >
+            <ul className="hl" aria-label="History">
+              {history.map((h, i) => (
+                <li key={i} className={i === cursor - 1 ? "on" : i >= cursor ? "undone" : undefined}>
+                  <button type="button" aria-current={i === cursor - 1 ? "true" : undefined} onClick={() => void travel(i + 1)}>
+                    <span>{h.label}</span>
+                    <span className="mono">{h.detail}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Section>
+          <Section title="Tuning" aside="⌘⇧T" collapsible open={tuningOpen} onOpenChange={toggleTuning}>
+            <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />
+          </Section>
+          <button type="button" className="tool pan-end" onClick={() => leaving("export")}>Next: Export</button>
         </Panel>
       </div>
       <Filmstrip

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { api } from "../../api";
 import type { AnalysisView, ClipRule, Tuning } from "../../api";
 import { useStore } from "../../store";
-import { NumberField, Section, Segmented } from "../../ui";
+import { NumberField, Segmented } from "../../ui";
 
 export interface TuningPanelProps {
   view: AnalysisView | null;
@@ -37,8 +37,7 @@ export default function TuningPanel({ view, onTuned }: TuningPanelProps) {
   };
 
   return (
-    <aside className="cv-tuning" aria-label="Tuning">
-      <Section title="Tuning" aside="⌘⇧T">
+    <div className="cv-tuning" role="group" aria-label="Tuning">
         <div className="cv-tuning-rule">
           {tuning ? (
             <Segmented label="Clip rule" options={RULES} value={tuning.clip_rule} onChange={(v) => void apply({ ...tuning, clip_rule: v })} />
@@ -64,10 +63,10 @@ export default function TuningPanel({ view, onTuned }: TuningPanelProps) {
           <thead>
             <tr>
               <th />
-              <th>LOW</th>
-              <th>HIGH</th>
-              <th>BLACK</th>
-              <th>WHITE</th>
+              <th>Low</th>
+              <th>High</th>
+              <th>Black</th>
+              <th>White</th>
             </tr>
           </thead>
           <tbody>
@@ -82,7 +81,6 @@ export default function TuningPanel({ view, onTuned }: TuningPanelProps) {
             ))}
           </tbody>
         </table>
-      </Section>
-    </aside>
+    </div>
   );
 }

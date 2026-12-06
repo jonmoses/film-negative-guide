@@ -61,18 +61,22 @@ export default function Import() {
 
   if (canceledLeft !== null) {
     return (
-      <div className="import imp-glow">
+      <div className="import imp">
         <p>Import canceled. {canceledLeft} scans are not processed yet.</p>
-        <button className="primary" onClick={() => goTo("frame")}>Continue</button>
+        <div className="actions">
+          <button className="primary" onClick={() => goTo("frame")}>Continue</button>
+        </div>
       </div>
     );
   }
 
   if (skipped) {
     return (
-      <div className="import imp-glow">
+      <div className="import imp">
         <p>Skipped {skipped.length} files that are not supported scans.</p>
-        <button className="primary" onClick={() => goTo("frame")}>Continue</button>
+        <div className="actions">
+          <button className="primary" onClick={() => goTo("frame")}>Continue</button>
+        </div>
       </div>
     );
   }
@@ -90,7 +94,7 @@ export default function Import() {
   }
 
   return (
-    <div className="import imp-glow">
+    <div className="import imp">
       <h1>Import</h1>
       <fieldset>
         <label>
@@ -113,13 +117,13 @@ export default function Import() {
         </div>
       )}
       <div className="choose">
-        <button onClick={choose} disabled={busy}>Choose files…</button>
+        <button className="tool" onClick={choose} disabled={busy}>Choose files…</button>
         {paths.length > 0 && <span>{paths.length} items selected</span>}
       </div>
       {busy && <progress />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button onClick={() => goTo("library")} disabled={busy}>Cancel</button>
+        <button className="tool quiet" onClick={() => goTo("library")} disabled={busy}>Cancel</button>
         <button className="primary" onClick={run} disabled={!canImport}>Import</button>
       </div>
     </div>

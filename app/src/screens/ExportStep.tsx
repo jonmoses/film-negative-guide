@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { Adjust, ExportEstimate, ExportOutcome, ExportPreset, Frame, Id, Progress } from "../api";
 import { useStore } from "../store";
-import { Panel, ProgressBar, Section, Thumb, ToolButton, Toolbar, TopBar } from "../ui";
+import { Menu, Panel, ProgressBar, Section, Thumb, ToolButton, Toolbar, TopBar, sectionKey, type MenuItem } from "../ui";
 import { formatBytes, formatEta } from "../lib/format";
 import "./export.css";
 
@@ -128,6 +128,12 @@ export default function ExportStep() {
   };
 
   const short = estimate && estimate.free_bytes !== null && estimate.bytes > estimate.free_bytes;
+  const more: MenuItem[] = [
+    { label: "Adjusted only", onSelect: () => setSelected(new Set(ready.filter(isAdjusted).map((f) => f.id))) },
+    { kind: "separator" },
+    { label: "Save as preset…", onSelect: () => setSaving(true), disabled: !fields },
+    { label: "Delete preset", onSelect: () => preset && void deletePreset(preset.name), disabled: !preset || preset.builtin },
+  ];
 
   return (
     <div className="xs">
@@ -136,14 +142,14 @@ export default function ExportStep() {
         sub={roll.film_stock || undefined}
         step="export"
         onStep={goTo}
-        right={<button type="button" className="pill" onClick={() => goTo("library")}>Library</button>}
+        right={<button type="button" className="tool quiet" onClick={() => goTo("library")}>Library</button>}
       />
       <Toolbar label="Selection">
         <ToolButton onClick={() => setSelected(new Set(ready.map((f) => f.id)))}>Select all</ToolButton>
         <ToolButton onClick={() => setSelected(new Set())}>None</ToolButton>
-        <ToolButton onClick={() => setSelected(new Set(ready.filter(isAdjusted).map((f) => f.id)))}>Adjusted only</ToolButton>
         <span className="spacer" />
         <span className="mono dim">{`${n} of ${roll.frames.length} selected`}</span>
+        <Menu items={more} />
       </Toolbar>
       <div className="xs-body">
         <div className="xs-grid">
@@ -172,7 +178,7 @@ export default function ExportStep() {
           })}
         </div>
         <Panel side="right">
-          <Section title="Presets" aside={<button type="button" className="xs-link" onClick={() => setSaving(true)}>+ new</button>}>
+          <Section title="Presets">
             <ul className="pre">
               {presets.map((p) => (
                 <li key={p.name} className={preset?.name === p.name ? "on" : undefined}>
@@ -180,7 +186,7 @@ export default function ExportStep() {
                     <input type="radio" name="preset" checked={preset?.name === p.name} onChange={() => choosePreset(p)} />
                     {p.name}
                   </label>
-                  {p.builtin ? <small>{presetNote(p)}</small> : <button type="button" className="xs-link" onClick={() => void deletePreset(p.name)}>Delete</button>}
+                  <small>{presetNote(p)}</small>
                 </li>
               ))}
             </ul>
@@ -235,16 +241,22 @@ export default function ExportStep() {
                 )}
                 <span>Profile</span>
                 <span className="mono">sRGB</span>
-                <label htmlFor="xs-naming">Naming</label>
-                <span>
-                  <input id="xs-naming" type="text" placeholder="{name}" value={fields.naming} onChange={(e) => update({ naming: e.target.value })} />
-                  <small className="dim mono">{"{name} {roll} {frame}"}</small>
-                </span>
                 <span>Folder</span>
                 <span className="xs-folder">
                   <span className="mono" title={destDir ?? undefined}>{destDir ?? `…/${roll.name}/Exports/${effective?.name ?? ""}`}</span>
                   <ToolButton onClick={() => void pickFolder()}>Choose…</ToolButton>
                   {destDir !== null && <ToolButton onClick={() => setDestDir(null)}>Default</ToolButton>}
+                </span>
+              </div>
+            </Section>
+          )}
+          {fields && (
+            <Section title="File naming" collapsible defaultOpen={false} storageKey={sectionKey("export", "File naming")}>
+              <div className="xs-form">
+                <label htmlFor="xs-naming">Naming</label>
+                <span>
+                  <input id="xs-naming" type="text" placeholder="{name}" value={fields.naming} onChange={(e) => update({ naming: e.target.value })} />
+                  <small className="dim mono">{"{name} {roll} {frame}"}</small>
                 </span>
               </div>
             </Section>
@@ -260,7 +272,7 @@ export default function ExportStep() {
             </dl>
             {short && <div className="warn">Not enough free space</div>}
           </Section>
-          <div className="xs-run">
+          <div className="xs-run pan-end">
             {exporting && (
               <>
                 <div className="xs-prog mono">

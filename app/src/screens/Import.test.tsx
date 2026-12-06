@@ -115,7 +115,8 @@ describe("Import progress", () => {
   it("cancels once and shows the canceled message", async () => {
     const spy = vi.spyOn(mockApi, "cancelJob");
     await start(["/x/a.RAF", "/x/b.RAF", "/x/c.RAF", "/x/d.RAF", "/x/e.RAF"]);
-    const btn = await screen.findByRole("button", { name: "CANCEL" });
+    await screen.findByText("Developing");
+    const btn = screen.getByRole("button", { name: "Cancel" });
     fireEvent.click(btn);
     fireEvent.click(screen.getByRole("button", { name: "Canceling…" }));
     expect(spy).toHaveBeenCalledTimes(1);

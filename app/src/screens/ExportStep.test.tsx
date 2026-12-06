@@ -8,6 +8,7 @@ const ADJ = { vividness: 0, exposure: 0.5, brightness: 0, temperature: 0, tint: 
 
 beforeEach(async () => {
   resetMock();
+  localStorage.clear();
   await mockApi.setFrameAdjust("roll-1", "f2", ADJ);
   await mockApi.setFrameAdjust("roll-1", "f5", { ...ADJ, exposure: 0, tint: 3 });
   const roll = await mockApi.getRoll("roll-1");
@@ -17,6 +18,12 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+const menuItem = (name: string) => within(screen.getByRole("menu")).getByRole("menuitem", { name });
+const choose = (name: string) => {
+  openMore();
+  fireEvent.click(menuItem(name));
+};
 const HQ = { name: "Highest Quality", builtin: true, format: "tiff", bit_depth: 16, quality: 100, long_edge: null, naming: "{name}" };
 const checked = () => screen.getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked).map((c) => c.getAttribute("aria-label"));
 
@@ -35,7 +42,7 @@ describe("ExportStep", () => {
 
   it("Adjusted only selects exactly the adjusted frames", () => {
     render(<ExportStep />);
-    click("Adjusted only");
+    choose("Adjusted only");
     expect(checked()).toEqual(["02", "05"]);
     expect(screen.getByText("2 of 11 selected")).toBeInTheDocument();
   });
@@ -76,6 +83,7 @@ describe("ExportStep", () => {
     fireEvent.change(screen.getByLabelText("Long edge"), { target: { value: "px" } });
     expect(screen.getByLabelText("Pixels")).toBeInTheDocument();
     expect(screen.getByText("sRGB")).toBeInTheDocument();
+    click("File naming");
     expect(screen.getByLabelText("Naming")).toHaveAttribute("placeholder", "{name}");
     expect(screen.getByText("{name} {roll} {frame}")).toBeInTheDocument();
   });
@@ -105,7 +113,8 @@ describe("ExportStep", () => {
   it("Export 2 frames passes the ids and the edited preset with naming", async () => {
     const spy = vi.spyOn(mockApi, "exportFrames");
     render(<ExportStep />);
-    click("Adjusted only");
+    choose("Adjusted only");
+    click("File naming");
     fireEvent.change(screen.getByLabelText("Naming"), { target: { value: "{roll}-{frame}" } });
     click("Export 2 frames");
     await waitFor(() => expect(screen.getByText("Exported 2 files")).toBeInTheDocument(), { timeout: 3000 });
@@ -125,19 +134,45 @@ describe("ExportStep", () => {
 
   it("saves presets under a new name and shows rejections", async () => {
     render(<ExportStep />);
-    click("+ new");
+    openMore();
+    expect(menuItem("Delete preset")).toBeDisabled();
+    fireEvent.click(menuItem("Save as preset…"));
     fireEvent.change(screen.getByLabelText("Preset name"), { target: { value: "Web small" } });
     click("Save");
     await waitFor(() => expect(screen.getByRole("radio", { name: "Web small" })).toBeChecked());
-    const row = screen.getByRole("radio", { name: "Web small" }).closest("li")!;
-    expect(within(row as HTMLElement).getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    const hq = screen.getByRole("radio", { name: "Highest Quality" }).closest("li")!;
-    expect(within(hq as HTMLElement).queryByRole("button", { name: "Delete" })).toBeNull();
+    openMore();
+    expect(menuItem("Delete preset")).toBeEnabled();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-    click("+ new");
+    choose("Save as preset…");
     fireEvent.change(screen.getByLabelText("Preset name"), { target: { value: "Social Media" } });
     click("Save");
     await waitFor(() => expect(screen.getByText("A built-in preset has that name")).toBeInTheDocument());
+  });
+
+  it("Delete preset in the menu deletes the chosen custom preset", async () => {
+    const del = vi.spyOn(mockApi, "deleteExportPreset");
+    render(<ExportStep />);
+    choose("Save as preset…");
+    fireEvent.change(screen.getByLabelText("Preset name"), { target: { value: "Web small" } });
+    click("Save");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Web small" })).toBeChecked());
+    choose("Delete preset");
+    await waitFor(() => expect(del).toHaveBeenCalledWith("Web small"));
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Web small" })).toBeNull());
+  });
+
+  it("hides the naming field until File naming is opened; Adjusted only and Save as preset are in the menu", () => {
+    render(<ExportStep />);
+    expect(screen.queryByLabelText("Naming")).toBeNull();
+    expect(screen.getByRole("button", { name: "File naming" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(screen.getByRole("toolbar", { name: "Selection" })).queryByRole("button", { name: "Adjusted only" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ new" })).toBeNull();
+    openMore();
+    expect(menuItem("Adjusted only")).toBeInTheDocument();
+    expect(menuItem("Save as preset…")).toBeInTheDocument();
+    click("File naming");
+    expect(screen.getByLabelText("Naming")).toBeInTheDocument();
   });
 
   it("Choose folder sets the destination; Show in Finder reveals it", async () => {

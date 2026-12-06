@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup, act, within } from "@testing-library/react";
 import { mockApi, resetMock } from "../api/mock";
 import type { Adjust, AdjustOverride, ViewRequest } from "../api";
 import { useStore, initialState } from "../store";
@@ -7,6 +7,7 @@ import ColorStep from "./ColorStep";
 
 beforeEach(async () => {
   resetMock();
+  localStorage.clear();
   const roll = await mockApi.getRoll("roll-1");
   useStore.setState({ ...initialState, screen: "color", roll, selectedFrameId: "f1", selectedIds: ["f1"] });
 });
@@ -19,6 +20,13 @@ const type = (name: string, value: string) => {
   fireEvent.change(field(name), { target: { value } });
   fireEvent.keyDown(field(name), { key: "Enter" });
 };
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+const menuItem = (name: string) => within(screen.getByRole("menu")).getByRole("menuitem", { name });
+const menuToggle = (name: string) => within(screen.getByRole("menu")).getByRole("menuitemcheckbox", { name });
+const choose = (name: string) => {
+  openMore();
+  fireEvent.click(menuItem(name));
+};
 const lastOf = <T,>(a: T[]): T => a[a.length - 1];
 const views = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => c[2] as ViewRequest);
 
@@ -26,7 +34,7 @@ describe("ColorStep", () => {
   it("saves a typed exposure on the frame's adjust in frame scope", async () => {
     const spy = vi.spyOn(mockApi, "setFrameAdjust");
     render(<ColorStep />);
-    click("This frame");
+    fireEvent.click(screen.getByRole("radio", { name: "Frame" }));
     type("Exposure value", "0.5");
     await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1", { ...zero, exposure: 0.5 }));
     expect(useStore.getState().roll!.frames[0].adjust.exposure).toBe(0.5);
@@ -66,6 +74,7 @@ describe("ColorStep", () => {
     }));
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
+    click("Black and white points");
     await waitFor(() => expect(field("Red black")).toHaveValue("0.280"));
     expect(screen.getByText("1.8%")).toHaveClass("warn");
     expect(screen.getByText("1.1%")).not.toHaveClass("warn");
@@ -83,7 +92,7 @@ describe("ColorStep", () => {
     useStore.setState((s) => ({ roll: { ...s.roll!, adjust: trimmed } }));
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
-    click("Auto points");
+    choose("Auto points");
     await waitFor(() => expect(save).toHaveBeenCalledWith("roll-1", zero));
     expect(lastOf(useStore.getState().history).label).toBe("Roll · Auto points");
     click("Undo");
@@ -113,12 +122,14 @@ describe("ColorStep", () => {
       selectedIds: ["f1"],
     }));
     render(<ColorStep />);
-    expect(screen.getByRole("button", { name: "Sync to selected" })).toBeDisabled();
+    openMore();
+    expect(menuItem("Sync to selected frames")).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     fireEvent.click(screen.getByRole("option", { name: "Frame 02" }), { metaKey: true });
     fireEvent.click(screen.getByRole("option", { name: "Frame 03" }), { metaKey: true });
     act(() => useStore.getState().selectFrame("f1"));
     const spy = vi.spyOn(mockApi, "setFrameAdjust");
-    click("Sync to selected");
+    choose("Sync to selected frames");
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
     expect(spy).toHaveBeenCalledWith("roll-1", "f2", f1);
     expect(spy).toHaveBeenCalledWith("roll-1", "f3", f1);
@@ -129,7 +140,8 @@ describe("ColorStep", () => {
     render(<ColorStep />);
     await waitFor(() => expect(spy).toHaveBeenCalled());
     expect(views(spy).every((v) => !v.clipping)).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Clipping" }));
+    openMore();
+    fireEvent.click(menuToggle("Clipping overlay"));
     await waitFor(() => expect(views(spy).some((v) => v.clipping && v.mode === "positive")).toBe(true));
     fireEvent.keyDown(window, { key: "\\" });
     await waitFor(() => expect(lastOf(views(spy)).mode).toBe("negative"));
@@ -170,9 +182,10 @@ describe("ColorStep", () => {
     const loose = await mockApi.getRoll("loose");
     useStore.setState({ roll: loose, selectedFrameId: loose.frames[0].id });
     render(<ColorStep />);
-    expect(screen.queryByRole("button", { name: "Whole roll" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "This frame" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reset frame" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Roll" })).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Frame" })).toBeInTheDocument();
+    openMore();
+    expect(menuItem("Reset frame")).toBeInTheDocument();
   });
 
   it("opens the tuning panel with Cmd+Shift+T and changes the clip rule", async () => {
@@ -183,6 +196,51 @@ describe("ColorStep", () => {
     await waitFor(() => expect(radio).toBeEnabled());
     fireEvent.click(radio);
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ clip_rule: "pixel_share", edge_percentile: 0.1 }));
+  });
+
+  it("keeps the less-used tools in the More menu, not the toolbar", () => {
+    render(<ColorStep />);
+    const bar = screen.getByRole("toolbar", { name: "Color tools" });
+    for (const name of [/Clipping/, /^Grid/, /Readout/, /^Copy/, /^Paste/, /^Sync/, /Auto points/, /^Reset/]) {
+      expect(within(bar).queryByRole("button", { name })).toBeNull();
+    }
+    openMore();
+    for (const name of ["Clipping overlay", "Grid", "Pixel readout", "Show negative", "Zoom to 200%"]) expect(menuToggle(name)).toBeInTheDocument();
+    for (const name of ["Copy settings", "Paste settings", "Sync to selected frames", "Auto points", "Reset roll"]) expect(menuItem(name)).toBeInTheDocument();
+  });
+
+  it("J toggles clipping with the menu closed, and the menu shows it checked with a dot on More", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    const { container } = render(<ColorStep />);
+    expect(container.querySelector(".menu-dot")).toBeNull();
+    fireEvent.keyDown(window, { key: "j" });
+    await waitFor(() => expect(views(spy).some((v) => v.clipping)).toBe(true));
+    expect(container.querySelector(".menu-dot")).not.toBeNull();
+    openMore();
+    expect(menuToggle("Clipping overlay")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("N shows the negative", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    render(<ColorStep />);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "n" });
+    await waitFor(() => expect(lastOf(views(spy)).mode).toBe("negative"));
+  });
+
+  it("starts with points, scan details and history closed and the five sliders visible", () => {
+    render(<ColorStep />);
+    for (const name of ["Black and white points", "Scan details", "History", "Tuning"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-expanded", "false");
+    }
+    expect(screen.queryByRole("textbox", { name: "Red black" })).toBeNull();
+    expect(screen.queryByText("Camera")).toBeNull();
+    for (const name of ["Exposure", "Brightness", "Temperature", "Tint", "Vividness"]) {
+      expect(screen.getByRole("slider", { name })).toBeInTheDocument();
+    }
+    click("History");
+    expect(screen.getByRole("list", { name: "History" })).toBeInTheDocument();
+    expect(localStorage.getItem("fng.section.color.History")).toBe("open");
   });
 
   it("goes to export", () => {
