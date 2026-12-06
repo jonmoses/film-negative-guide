@@ -1,5 +1,6 @@
+import { rollFolderName } from "../lib/rollFolder";
 import type {
-  Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollSummary,
+  Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollInfo, RollSummary,
   ScanMeta, Settings, Stage, Tuning,
 } from "./types";
 
@@ -94,7 +95,7 @@ function makeRoll(
   id: Id, name: string, film_stock: string, created_at: string, firstFrame: number, count: number, sessionStart: string,
 ): Roll {
   const frames = Array.from({ length: count }, (_, i) => makeFrame(`f${firstFrame + i}`, fileNameOf(i + 1), scanMeta(sessionStart, i)));
-  return { id, kind: "roll", name, film_stock, created_at, adjust: zeroAdjust(), frames };
+  return { id, kind: "roll", name, film_stock, iso: null, shot_on: null, dev_notes: "", created_at, adjust: zeroAdjust(), frames };
 }
 
 export function resetMock(): void {
@@ -104,7 +105,9 @@ export function resetMock(): void {
   const portra = makeRoll("roll-2", "Lisbon", "Kodak Portra 400", "2026-11-20T09:14:00Z", 12, 36, "2026-11-20T09:00:00Z");
   portra.frames.slice(0, 5).forEach((f, i) => (f.adjust = { ...zeroAdjust(), exposure: 0.25 * (i + 1), temperature: 6 }));
   portra.frames.slice(0, 12).forEach((f) => (f.exported_at = "2026-11-21T18:40:00Z"));
+  Object.assign(portra, { iso: 400, shot_on: "2026-11-02", dev_notes: "Lab: Carmencita, standard C-41, scanned at home" });
   const hp5 = makeRoll("roll-3", "Harbor Walk", "Ilford HP5 Plus", "2026-12-01T16:30:00Z", 48, 14, "2026-12-01T16:20:00Z");
+  Object.assign(hp5, { iso: 800, shot_on: "2026-11-28", dev_notes: "Pushed one stop, Ilfotec DD-X 1+4, 9 min at 20 C" });
   for (const i of [11, 12, 13]) hp5.frames[i] = pendingFrame(hp5.frames[i].id, hp5.frames[i].file_name);
   const gold = makeRoll("roll-1", "Gold 200 Test", "Kodak Gold 200", "2026-12-05T12:00:00Z", 1, 11, "2026-12-05T11:40:00Z");
   gold.frames[2].geometry.status = "needs_review";
@@ -114,7 +117,7 @@ export function resetMock(): void {
       portra,
       hp5,
       gold,
-      { id: "loose", kind: "loose", name: "Loose Frames", film_stock: "", created_at: "2026-12-05T12:00:00Z", adjust: zeroAdjust(), frames: [] },
+      { id: "loose", kind: "loose", name: "Loose Frames", film_stock: "", iso: null, shot_on: null, dev_notes: "", created_at: "2026-12-05T12:00:00Z", adjust: zeroAdjust(), frames: [] },
     ],
     tuning: { clip_rule: "offset", edge_percentile: 0.1 },
     libraryRoot: LIBRARY_ROOT,
@@ -155,6 +158,7 @@ const summary = (r: Roll): RollSummary => {
     disk_bytes: r.frames.reduce((sum, f) => sum + (f.meta?.file_bytes ?? 0), 0),
     cover_frame_ids: r.frames.filter((f) => !isPending(f)).slice(0, 3).map((f) => f.id),
     scanned_at: taken[0] ?? r.created_at,
+    iso: r.iso, shot_on: r.shot_on, dev_notes: r.dev_notes,
   };
 };
 
@@ -261,6 +265,22 @@ function histogram(center: number, spread: number): number[] {
   return Array.from({ length: 256 }, (_, i) => Math.round(4000 * Math.exp(-(((i - center) / spread) ** 2)) + 3));
 }
 
+/** The library's label rules: the same checks and messages as `fng_library`. */
+function checkInfo(info: RollInfo): RollInfo {
+  const name = info.name.trim();
+  if (name === "") throw new Error("Roll title is required");
+  if (info.iso !== null && !(Number.isInteger(info.iso) && info.iso >= 1 && info.iso <= 102400)) {
+    throw new Error("ISO must be between 1 and 102400");
+  }
+  const shot = info.shot_on?.trim() || null;
+  const day = shot === null ? null : new Date(`${shot}T00:00:00Z`);
+  if (day !== null && !(/^\d{4}-\d{2}-\d{2}$/.test(shot!) && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(shot!))) {
+    throw new Error("Date shot must be a date (YYYY-MM-DD)");
+  }
+  if ([...info.dev_notes].length > 4000) throw new Error("Development notes can be at most 4000 characters");
+  return { name, film_stock: info.film_stock.trim(), iso: info.iso, shot_on: shot, dev_notes: info.dev_notes };
+}
+
 export const mockApi: Api = {
   async listRolls() {
     const loose = state.rolls.filter((r) => r.kind === "loose" && r.frames.length > 0);
@@ -270,17 +290,17 @@ export const mockApi: Api = {
   async getRoll(rollId) {
     return clone(findRoll(rollId));
   },
-  async renameRoll(rollId, name, filmStock) {
+  async setRollInfo(rollId, info) {
     const roll = findRoll(rollId);
-    roll.name = name;
-    roll.film_stock = filmStock;
+    if (roll.kind === "loose") throw new Error("Loose Frames have no roll details");
+    Object.assign(roll, checkInfo(info));
     return clone(roll);
   },
   async pickImportPaths() {
     return [];
   },
   async pickFolder() {
-    return null;
+    return "/Users/me/Desktop/Scans";
   },
   async revealPath() {},
   async importFiles(paths, target: ImportTarget, onProgress): Promise<ImportOutcome> {
@@ -291,7 +311,8 @@ export const mockApi: Api = {
       roll = findRoll("loose");
     } else {
       roll = {
-        id: `roll-${state.nextRoll++}`, kind: "roll", name: target.name, film_stock: target.film_stock,
+        id: `roll-${state.nextRoll++}`, kind: "roll",
+        ...checkInfo({ ...target, name: target.name.trim() === "" ? "Untitled Roll" : target.name }),
         created_at: new Date().toISOString(), adjust: zeroAdjust(), frames: [],
       };
       state.rolls.push(roll);
@@ -443,7 +464,7 @@ export const mockApi: Api = {
     });
     return { files: frames.length, bytes: frames.reduce((s, f) => s + f.bytes, 0), free_bytes: 412_000_000_000, frames };
   },
-  async exportFrames(rollId, frameIds, preset, destDir, onProgress) {
+  async exportFrames(rollId, frameIds, preset, destDir, rollFolder, onProgress) {
     const gen = generation;
     state.cancel.export = false;
     const roll = findRoll(rollId);
@@ -468,7 +489,7 @@ export const mockApi: Api = {
       frame.exported_at = new Date().toISOString();
       onProgress(emit(frame, "done", files.length, files.length / total, Date.now() - t0));
     }
-    const dest_dir = destDir ?? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}`;
+    const dest_dir = destDir === null ? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}` : rollFolder ? `${destDir}/${rollFolderName(roll.name)}` : destDir;
     return { dest_dir, files, canceled };
   },
 };

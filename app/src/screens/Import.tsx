@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "../api";
-import type { ImportOutcome, ImportTarget, Progress } from "../api";
+import type { ImportOutcome, ImportTarget, Progress, RollInfo } from "../api";
 import { useStore } from "../store";
+import { RollFields, emptyRollInfo, useFilmStocks } from "../ui";
 import { JobProgress } from "./JobProgress";
 import "./import.css";
 
@@ -10,8 +11,10 @@ export default function Import() {
   const setRoll = useStore((s) => s.setRoll);
   const selectFrame = useStore((s) => s.selectFrame);
   const [kind, setKind] = useState<"roll" | "loose">("roll");
-  const [name, setName] = useState("");
-  const [filmStock, setFilmStock] = useState("");
+  const [info, setInfo] = useState<RollInfo>(emptyRollInfo);
+  const stocks = useFilmStocks();
+  const name = info.name;
+  const filmStock = info.film_stock;
   const [paths, setPaths] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [events, setEvents] = useState<Progress[]>([]);
@@ -30,7 +33,10 @@ export default function Import() {
   const choose = async () => setPaths(await api.pickImportPaths());
 
   const run = async () => {
-    const target: ImportTarget = kind === "roll" ? { kind: "roll", name: name.trim(), film_stock: filmStock.trim() } : { kind: "loose" };
+    const target: ImportTarget =
+      kind === "roll"
+        ? { kind: "roll", name: name.trim(), film_stock: filmStock.trim(), iso: info.iso, shot_on: info.shot_on, dev_notes: info.dev_notes.trim() }
+        : { kind: "loose" };
     setBusy(true);
     setError(null);
     setEvents([]);
@@ -104,18 +110,7 @@ export default function Import() {
           <input type="radio" name="kind" checked={kind === "loose"} onChange={() => setKind("loose")} /> Import as frames
         </label>
       </fieldset>
-      {kind === "roll" && (
-        <div className="fields">
-          <label>
-            Roll name
-            <input type="text" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-          </label>
-          <label>
-            Film stock
-            <input type="text" placeholder="Kodak Gold 200" value={filmStock} onChange={(e) => setFilmStock(e.currentTarget.value)} />
-          </label>
-        </div>
-      )}
+      {kind === "roll" && <RollFields value={info} onChange={setInfo} stocks={stocks} />}
       <div className="choose">
         <button className="tool" onClick={choose} disabled={busy}>Choose files…</button>
         {paths.length > 0 && <span>{paths.length} items selected</span>}

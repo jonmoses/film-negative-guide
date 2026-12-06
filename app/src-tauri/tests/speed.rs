@@ -30,7 +30,7 @@ fn import_and_export_samples_in_time() {
     let state = AppState::new(settings_path).unwrap();
 
     let frame_ms = Mutex::new(Vec::new());
-    let target = ImportTarget::Roll { name: "Speed".into(), film_stock: "Samples".into() };
+    let target = ImportTarget::roll("Speed", "Samples");
     let start = Instant::now();
     let result = import_pipeline(&state, &paths, &target, |p| {
         if let Some(ms) = p.frame_ms {
@@ -54,7 +54,7 @@ fn import_and_export_samples_in_time() {
     let preset = builtin_presets().into_iter().find(|p| p.name == "Highest Quality").unwrap();
     let ids: Vec<String> = roll.frames.iter().take(4).map(|f| f.id.clone()).collect();
     let start = Instant::now();
-    let out = export_pipeline(&state, &roll.id, &ids, &preset, None, |_| {}).unwrap();
+    let out = export_pipeline(&state, &roll.id, &ids, &preset, None, false, |_| {}).unwrap();
     let export = start.elapsed();
     println!("export: {} frames (Highest Quality) in {:.1} s", out.files.len(), export.as_secs_f64());
     assert_eq!(out.files.len(), 4);

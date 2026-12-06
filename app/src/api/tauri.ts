@@ -19,7 +19,7 @@ async function withProgress<T>(event: string, onProgress: (p: Progress) => void,
 export const tauriApi: Api = {
   listRolls: () => invoke("list_rolls"),
   getRoll: (rollId) => invoke("get_roll", { rollId }),
-  renameRoll: (rollId, name, filmStock) => invoke("rename_roll", { rollId, name, filmStock }),
+  setRollInfo: (rollId, info) => invoke("set_roll_info", { rollId, info }),
   async pickImportPaths() {
     const picked = await open({ multiple: true, filters: [{ name: "Scans", extensions: [...RAW_EXTENSIONS, ...RASTER_EXTENSIONS] }] });
     return picked ?? [];
@@ -49,8 +49,8 @@ export const tauriApi: Api = {
   setLibraryRoot: (path) => invoke("set_library_root", { path }),
   saveExportPreset: (preset) => invoke("save_export_preset", { preset }),
   deleteExportPreset: (name) => invoke("delete_export_preset", { name }),
-  exportFrames: (rollId, frameIds, preset, destDir, onProgress) =>
-    withProgress("export-progress", onProgress, () => invoke("export_frames", { rollId, frameIds, preset, destDir })),
+  exportFrames: (rollId, frameIds, preset, destDir, rollFolder, onProgress) =>
+    withProgress("export-progress", onProgress, () => invoke("export_frames", { rollId, frameIds, preset, destDir, rollFolder })),
   async renderView(rollId, frameId, view, override) {
     return new Blob([await invoke<ArrayBuffer>("render_view", { rollId, frameId, view, override })], { type: "image/jpeg" });
   },

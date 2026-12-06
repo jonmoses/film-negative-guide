@@ -6,10 +6,6 @@
 .imp fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 20px; }
 .imp fieldset label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .imp input[type="radio"] { accent-color: var(--red); margin: 0; }
-.imp .fields { display: flex; gap: 18px; }
-.imp .fields label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--dim); }
-.imp input[type="text"] { font: 400 13px var(--font-sans); border: 0; border-radius: 6px; padding: 6px 10px; background: var(--well); color: var(--ink); width: 18em; }
-.imp input[type="text"]::placeholder { color: #5a534d; }
 .imp .choose, .imp .actions { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); }
 .imp progress { accent-color: var(--red); width: 18em; }
 .job-top { position: relative; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 18px; border-bottom: 1px solid var(--line); flex: none; }

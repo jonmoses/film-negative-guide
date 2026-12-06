@@ -13,7 +13,7 @@ use fng_engine::export::{encode, export_name, resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::detect_frame;
 use fng_engine::warp::{extract_frame, Interp};
 use fng_engine::{Adjust, ExportFormat, ExportPreset, FrameStatus, Geometry, Image16};
-use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollSummary};
+use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollInfo, RollSummary};
 use serde::{Deserialize, Serialize};
 
 pub use crate::state::{
@@ -235,9 +235,9 @@ pub fn get_roll(state: &AppState, roll_id: &str) -> Result<Roll, String> {
     state.library().load_roll(roll_id).map_err(s)
 }
 
-pub fn rename_roll(state: &AppState, roll_id: &str, name: &str, film_stock: &str) -> Result<Roll, String> {
+pub fn set_roll_info(state: &AppState, roll_id: &str, info: &RollInfo) -> Result<Roll, String> {
     let _rolls = lock(&state.rolls);
-    state.library().rename_roll(roll_id, name, film_stock).map_err(s)
+    state.library().set_roll_info(roll_id, info).map_err(s)
 }
 
 const IMPORT_BUSY: &str = "An import is already running";
@@ -546,9 +546,16 @@ pub fn export_pipeline(
     frame_ids: &[String],
     preset: &ExportPreset,
     dest_dir: Option<PathBuf>,
+    roll_folder: bool,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ExportOutcome, String> {
-    export_pipeline_threads(state, roll_id, frame_ids, preset, dest_dir, EXPORT_THREADS, on_progress)
+    export_pipeline_threads(state, roll_id, frame_ids, preset, dest_dir, roll_folder, EXPORT_THREADS, on_progress)
+}
+
+/// The folder a roll's export goes into under a chosen destination: the
+/// roll's name made safe for a folder name; an empty name becomes `Roll`.
+pub fn roll_folder_name(name: &str) -> String {
+    if name.trim().is_empty() { "Roll".to_string() } else { fng_library::sanitize(name) }
 }
 
 /// `export_pipeline` on `threads` worker threads; tests use it to force one thread.
@@ -559,6 +566,7 @@ pub fn export_pipeline_threads(
     frame_ids: &[String],
     preset: &ExportPreset,
     dest_dir: Option<PathBuf>,
+    roll_folder: bool,
     threads: usize,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ExportOutcome, String> {
@@ -567,6 +575,7 @@ pub fn export_pipeline_threads(
     let lib = state.library();
     let roll = lib.load_roll(roll_id).map_err(s)?;
     let dest = match dest_dir {
+        Some(d) if roll_folder => d.join(roll_folder_name(&roll.name)),
         Some(d) => d,
         None => lib.export_dir(roll_id, &preset.name).map_err(s)?,
     };

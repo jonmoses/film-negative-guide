@@ -11,15 +11,20 @@
 .lib-body { position: relative; z-index: 2; flex: 1; overflow: auto; }
 .lib-body > .empty { padding: 18px; margin: 0; }
 .lib-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 26px; padding: 22px 22px; align-content: start; }
-.lib-card { all: unset; cursor: pointer; display: block; align-self: start; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
+.lib-card { cursor: pointer; display: block; align-self: start; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
 .lib-card:hover { transform: translateY(-4px); }
-.lib-card:focus-visible .lib-mat { outline: 2px solid var(--red); outline-offset: 3px; }
+.lib-card:has(.lib-name:focus-visible) .lib-mat { outline: 2px solid var(--red); outline-offset: 3px; }
 .lib-mat { background: var(--paper); padding: 8px; box-shadow: 0 14px 30px rgba(0, 0, 0, .6); display: grid; grid-template-columns: 2fr 1fr; gap: 4px; aspect-ratio: 3 / 2; overflow: hidden; }
 .lib-mat > * { min-width: 0; min-height: 0; }
 .lib-mat .thm { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
 .lib-mat > div { display: grid; grid-template-rows: 1fr 1fr; gap: 4px; }
 .lib-mat > .thm:only-child { grid-column: 1 / -1; }
-.lib-name { margin: 10px 0 3px; font: 600 19px/1.15 var(--font-sans); }
+.lib-head { display: flex; align-items: center; gap: 8px; margin: 10px 0 3px; }
+.lib-name { all: unset; cursor: pointer; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 19px/1.15 var(--font-sans); color: var(--ink); }
+.lib-name:focus-visible { outline: none; }
+.lib-details.tool { flex: none; padding: 3px 0 3px 8px; font-size: 11px; }
+.lib-card .lib-details { opacity: .75; }
+.lib-card:hover .lib-details, .lib-card .lib-details:focus-visible { opacity: 1; }
 .lib-meta { font: 400 11px/1.55 var(--font-mono); color: var(--dim); }
 .lib-card .pb { margin-top: 7px; }
 .lib-table { width: calc(100% - 44px); margin: 16px 22px; border-collapse: collapse; font: 400 13px var(--font-mono); }
@@ -28,3 +33,5 @@
 .lib-table tbody tr { cursor: pointer; }
 .lib-table tbody tr:hover { background: #161616; }
 .lib-link { all: unset; cursor: pointer; font-family: var(--font-sans); font-weight: 600; }
+.lib-table td.lib-act { padding: 2px 8px; text-align: right; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

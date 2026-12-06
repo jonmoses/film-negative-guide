@@ -62,7 +62,7 @@ fn setup() -> Env {
 }
 
 fn roll_t(env: &Env) -> fng_library::ImportResult {
-    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
+    let target = ImportTarget::roll("T", "Test");
     import_pipeline(&env.state, &env.sources, &target, |_| {}).unwrap()
 }
 
@@ -81,7 +81,7 @@ fn roll_json(env: &Env) -> fng_library::Roll {
 }
 
 fn target_t() -> ImportTarget {
-    ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() }
+    ImportTarget::roll("T", "Test")
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn export_social_media_never_overwrites() {
     let rid = r.roll.id.clone();
     let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
     let count = Mutex::new(0);
-    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |p| {
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, false, |p| {
         if p.stage == "done" {
             *count.lock().unwrap() += 1
         }
@@ -326,7 +326,7 @@ fn export_social_media_never_overwrites() {
     assert_eq!(sorted_dir(&dest), vec!["a.jpg", "b.jpg"]);
     let first_a = std::fs::read(dest.join("a.jpg")).unwrap();
     let first_b = std::fs::read(dest.join("b.jpg")).unwrap();
-    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}).unwrap();
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, false, |_| {}).unwrap();
     assert_eq!(again.files, vec!["a-2.jpg".to_string(), "b-2.jpg".to_string()]);
     assert_eq!(sorted_dir(&dest), vec!["a-2.jpg", "a.jpg", "b-2.jpg", "b.jpg"]);
     assert_eq!(std::fs::read(dest.join("a.jpg")).unwrap(), first_a);
@@ -339,7 +339,7 @@ fn export_highest_quality_matches_preview() {
     let r = roll_t(&env);
     let rid = r.roll.id.clone();
     let frame = get_roll(&env.state, &rid).unwrap().frames[0].clone();
-    let out = export_pipeline(&env.state, &rid, &[frame.id.clone()], &preset("Highest Quality"), None, |_| {}).unwrap();
+    let out = export_pipeline(&env.state, &rid, &[frame.id.clone()], &preset("Highest Quality"), None, false, |_| {}).unwrap();
     assert_eq!(out.files, vec!["a.tif".to_string()]);
     let tif = image::open(Path::new(&out.dest_dir).join("a.tif")).unwrap();
     assert!(matches!(tif, image::DynamicImage::ImageRgb16(_)), "{:?}", tif.color());
@@ -416,9 +416,9 @@ fn originals_unchanged_after_everything() {
     redetect_frame(&env.state, &rid, &ids[1]).unwrap();
     apply_geometry_to_roll(&env.state, &rid, &ids[1]).unwrap();
     set_roll_adjust(&env.state, &rid, Adjust { brightness: 20.0, ..Adjust::default() }).unwrap();
-    export_pipeline(&env.state, &rid, &ids, &preset("Full-Size JPEG"), None, |_| {}).unwrap();
+    export_pipeline(&env.state, &rid, &ids, &preset("Full-Size JPEG"), None, false, |_| {}).unwrap();
     let dest = env.dir.path().join("elsewhere");
-    let out = export_pipeline(&env.state, &rid, &ids, &preset("Highest Quality"), Some(dest.clone()), |_| {}).unwrap();
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Highest Quality"), Some(dest.clone()), false, |_| {}).unwrap();
     assert_eq!(PathBuf::from(out.dest_dir), dest);
     for (i, s) in env.sources.iter().enumerate() {
         assert_eq!(std::fs::read(s).unwrap(), src_bytes[i]);
@@ -490,7 +490,7 @@ fn export_naming_stages_and_exported_at() {
     let mut p = preset("Highest Quality");
     p.naming = "{roll}-{frame}".into();
     let events = Mutex::new(Vec::new());
-    let out = export_pipeline(&env.state, &rid, &[first.id.clone()], &p, None, |e| events.lock().unwrap().push(e)).unwrap();
+    let out = export_pipeline(&env.state, &rid, &[first.id.clone()], &p, None, false, |e| events.lock().unwrap().push(e)).unwrap();
     assert!(!out.canceled);
     assert_eq!(out.files, vec!["T-01.tif".to_string()]);
     assert!(Path::new(&out.dest_dir).join("T-01.tif").exists());
@@ -515,7 +515,7 @@ fn export_cancel_at_first_done() {
     let r = roll_t(&env);
     let rid = r.roll.id.clone();
     let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
-    let out = export_pipeline_threads(&env.state, &rid, &ids, &preset("Social Media"), None, 1, |p| {
+    let out = export_pipeline_threads(&env.state, &rid, &ids, &preset("Social Media"), None, false, 1, |p| {
         if p.stage == "done" {
             cancel_job(&env.state, "export").unwrap();
         }
@@ -526,7 +526,7 @@ fn export_cancel_at_first_done() {
     assert_eq!(sorted_dir(Path::new(&out.dest_dir)).len(), 1);
     let roll = roll_json(&env);
     assert_eq!(roll.frames.iter().filter(|f| f.exported_at.is_some()).count(), 1);
-    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}).unwrap();
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, false, |_| {}).unwrap();
     assert!(!again.canceled);
     assert_eq!(again.files.len(), 2);
 }
@@ -539,7 +539,7 @@ fn export_pending_frame_is_an_error() {
     let mut roll = roll_json(&env);
     roll.frames[0].width = 0;
     fng_library::Library::open(&env.lib_root()).unwrap().save_roll(&roll).unwrap();
-    let err = export_pipeline(&env.state, &rid, &[roll.frames[0].id.clone()], &preset("Social Media"), None, |_| {})
+    let err = export_pipeline(&env.state, &rid, &[roll.frames[0].id.clone()], &preset("Social Media"), None, false, |_| {})
         .unwrap_err();
     assert_eq!(err, format!("{}: not processed yet", roll.frames[0].file_name));
 }
@@ -551,16 +551,16 @@ fn second_export_while_one_runs_is_refused() {
     let rid = r.roll.id.clone();
     let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
     let second = std::sync::Mutex::new(None);
-    let out = export_pipeline_threads(&env.state, &rid, &ids, &preset("Social Media"), None, 1, |_| {
+    let out = export_pipeline_threads(&env.state, &rid, &ids, &preset("Social Media"), None, false, 1, |_| {
         let mut s = second.lock().unwrap();
         if s.is_none() {
-            *s = Some(export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}));
+            *s = Some(export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, false, |_| {}));
         }
     })
     .unwrap();
     assert_eq!(second.into_inner().unwrap().unwrap().unwrap_err(), "An export is already running");
     assert_eq!(out.files.len(), 2);
-    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}).unwrap();
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, false, |_| {}).unwrap();
     assert_eq!(again.files.len(), 2);
 }
 
@@ -578,4 +578,68 @@ fn second_import_while_one_runs_is_refused() {
     })
     .unwrap();
     assert_eq!(second.into_inner().unwrap().unwrap().unwrap_err(), "An import is already running");
+}
+
+#[test]
+fn export_roll_folder_goes_into_a_folder_named_after_the_roll() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let chosen = env.dir.path().join("chosen");
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), Some(chosen.clone()), true, |_| {}).unwrap();
+    assert_eq!(PathBuf::from(&out.dest_dir), chosen.join("T"));
+    assert_eq!(sorted_dir(&chosen), vec!["T"]);
+    assert_eq!(sorted_dir(&chosen.join("T")), vec!["a.jpg", "b.jpg"]);
+
+    let flat = env.dir.path().join("flat");
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), Some(flat.clone()), false, |_| {}).unwrap();
+    assert_eq!(PathBuf::from(&out.dest_dir), flat);
+    assert_eq!(sorted_dir(&flat), vec!["a.jpg", "b.jpg"]);
+
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, true, |_| {}).unwrap();
+    let lib = env.lib_root().join("Rolls").join("T").join("Exports").join("Social Media");
+    assert_eq!(PathBuf::from(&out.dest_dir), lib);
+}
+
+#[test]
+fn export_roll_folder_name_is_one_safe_folder_and_never_overwrites() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let info = fng_library::RollInfo { name: "A/B: C".into(), ..Default::default() };
+    set_roll_info(&env.state, &rid, &info).unwrap();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let chosen = env.dir.path().join("chosen");
+    let out = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), Some(chosen.clone()), true, |_| {}).unwrap();
+    assert_eq!(sorted_dir(&chosen), vec!["A-B- C"]);
+    assert_eq!(PathBuf::from(&out.dest_dir), chosen.join("A-B- C"));
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), Some(chosen.clone()), true, |_| {}).unwrap();
+    assert_eq!(again.files, vec!["a-2.jpg".to_string(), "b-2.jpg".to_string()]);
+    assert_eq!(sorted_dir(&chosen.join("A-B- C")), vec!["a-2.jpg", "a.jpg", "b-2.jpg", "b.jpg"]);
+    assert_eq!(roll_folder_name("  "), "Roll");
+}
+
+#[test]
+fn set_roll_info_updates_roll_and_summary_and_refuses_bad_labels() {
+    let env = setup();
+    let rid = roll_t(&env).roll.id;
+    let info = fng_library::RollInfo {
+        name: "Harbor".into(),
+        film_stock: "Portra 400".into(),
+        iso: Some(400),
+        shot_on: Some("2026-10-03".into()),
+        dev_notes: "Pushed one stop".into(),
+    };
+    let roll = set_roll_info(&env.state, &rid, &info).unwrap();
+    assert_eq!((roll.name.as_str(), roll.iso, roll.shot_on.as_deref()), ("Harbor", Some(400), Some("2026-10-03")));
+    assert_eq!(roll_json(&env).dev_notes, "Pushed one stop");
+    let s = list_rolls(&env.state).unwrap().into_iter().find(|s| s.id == rid).unwrap();
+    assert_eq!((s.name.as_str(), s.film_stock.as_str(), s.iso), ("Harbor", "Portra 400", Some(400)));
+    assert_eq!(s.dev_notes, "Pushed one stop");
+    let empty = fng_library::RollInfo { name: " ".into(), ..info.clone() };
+    assert_eq!(set_roll_info(&env.state, &rid, &empty).unwrap_err(), "Roll title is required");
+    let bad_date = fng_library::RollInfo { shot_on: Some("tomorrow".into()), ..info };
+    assert!(set_roll_info(&env.state, &rid, &bad_date).is_err());
+    assert_eq!(get_roll(&env.state, &rid).unwrap().name, "Harbor");
 }
