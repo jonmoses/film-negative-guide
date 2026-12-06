@@ -9,7 +9,7 @@ use std::sync::Arc;
 use fng_engine::convert::{probe, render, RenderMode};
 use fng_engine::decode::{decode_file_sized, RawSize};
 use fng_engine::export::{resize_long_edge, resize_to, to_jpeg_bytes};
-use fng_engine::warp::{crop, extract_frame, output_size, Interp};
+use fng_engine::warp::{crop, crop_resized, extract_frame, output_size, Interp};
 use fng_engine::{ExportFormat, ExportPreset, Geometry, Image16};
 use fng_library::Frame;
 use serde::{Deserialize, Serialize};
@@ -122,7 +122,12 @@ pub fn render_view(
         ViewSource::Proxy => proxy,
         ViewSource::Full => full_frame(state, roll_id, frame)?,
     };
-    let region = crop(&source, view.rect);
+    // Enlarged (a zoomed-in view of the proxy): resample the exact rect, because `crop` rounds its
+    // edges to whole source pixels, which at 8x would misplace the picture by several screen pixels.
+    let enlarged = view.out_width as f32 > view.rect[2] * source.width as f32
+        || view.out_height as f32 > view.rect[3] * source.height as f32;
+    let region =
+        if enlarged { crop_resized(&source, view.rect, view.out_width, view.out_height) } else { crop(&source, view.rect) };
     let mode = match view.mode {
         ViewMode::Positive => RenderMode::Positive,
         ViewMode::Negative => RenderMode::Negative,
