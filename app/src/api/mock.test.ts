@@ -89,11 +89,16 @@ describe("mockApi", () => {
     expect(a.clip_high.some((v) => v > 0)).toBe(true);
   });
 
-  it("renders views and thumbnails as JPEG blobs", async () => {
+  it("renders views as pictures of the asked rect and size, and thumbnails as JPEG blobs", async () => {
     const roll = await mockApi.getRoll((await mockApi.listRolls())[0].id);
     const f = roll.frames[0];
-    const view = await mockApi.renderView(roll.id, f.id, { source: "proxy", rect: [0, 0, 1, 1], out_width: 100, out_height: 100, mode: "positive", clipping: false });
-    expect(view.type).toBe("image/jpeg");
+    for (const source of ["proxy", "full"] as const) {
+      const view = await mockApi.renderView(roll.id, f.id, { source, rect: [0.25, 0.5, 0.1, 0.2], out_width: 300, out_height: 200, mode: "positive", clipping: false });
+      expect(view.type).toBe("image/svg+xml");
+      const text = await view.text();
+      expect(text).toContain('width="300" height="200"');
+      expect(text.includes('filter="url(#b)"')).toBe(source === "proxy");
+    }
     expect((await mockApi.getThumbnail(roll.id, f.id, "scan")).type).toBe("image/jpeg");
   });
 

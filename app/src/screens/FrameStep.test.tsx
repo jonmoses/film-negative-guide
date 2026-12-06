@@ -155,7 +155,7 @@ describe("FrameStep", () => {
     openMore();
     expect(menuToggle("Loupe")).toHaveAttribute("aria-checked", "true");
     expect(menuToggle("Thirds")).toHaveAttribute("aria-checked", "true");
-    expect(menuToggle("Zoom to 200%")).toHaveAttribute("aria-checked", "false");
+    expect(within(screen.getByRole("menu")).queryByRole("menuitemcheckbox", { name: /Zoom/ })).toBeNull();
     for (const name of ["Re-detect", "Re-detect all", "Apply to all frames"]) expect(menuItem(name)).toBeInTheDocument();
   });
 
@@ -186,4 +186,118 @@ describe("FrameStep", () => {
     expect(screen.getByText("1.50")).toBeInTheDocument();
     expect(screen.getByText("24.5")).toBeInTheDocument();
   });
+
 });
+
+// Layout for the zoom tests: the stage is 1036 x 736 (1000 x 700 inside its 18 px padding). The scan
+// preview is 1600 x 1066.7, so Fit is 0.625 and the picture sits at 18, 34.7, 1000 x 666.7.
+describe("FrameStep zoom", () => {
+  const STAGE = { w: 1036, h: 736 };
+  const stageEl = () => document.querySelector(".fs-stage") as HTMLElement;
+  /** The editor's box on screen: Fit pinned inside the padding; zoomed, its size at the padding less the scroll. */
+  const svgRect = () => {
+    const fe = document.querySelector(".fe") as HTMLElement;
+    const st = stageEl();
+    if (fe.classList.contains("fit")) return { left: 18, top: 18, width: 1000, height: 700 };
+    const w = parseFloat(fe.style.width);
+    const h = parseFloat(fe.style.height);
+    const left = w + 36 > STAGE.w ? 18 - st.scrollLeft : (STAGE.w - w) / 2;
+    const top = h + 36 > STAGE.h ? 18 - st.scrollTop : (STAGE.h - h) / 2;
+    return { left, top, width: w, height: h };
+  };
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("fs-stage") ? STAGE.w : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("fs-stage") ? STAGE.h : 0;
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const r = this.classList.contains("fs-stage")
+        ? { left: 0, top: 0, width: STAGE.w, height: STAGE.h }
+        : this.classList.contains("corner-editor")
+          ? svgRect()
+          : { left: 0, top: 0, width: 0, height: 0 };
+      return { ...r, x: r.left, y: r.top, right: r.left + r.width, bottom: r.top + r.height, toJSON: () => r } as DOMRect;
+    });
+  });
+
+  it("has the zoom controls, no typed field, and the wheel zooms about the pointer by scrolling the stage", async () => {
+    render(<FrameStep />);
+    const level = () => screen.getByLabelText("Zoom level").textContent;
+    await waitFor(() => expect(screen.getByText(/^Fit · 63% · /)).toBeInTheDocument());
+    expect(level()).toBe("Fit");
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    // A quarter of the way across, half way down the picture.
+    const at = { x: 18 + 250, y: 34.67 + 333.33 };
+    fireEvent.wheel(stageEl(), { deltaY: -100, clientX: at.x, clientY: at.y });
+    await waitFor(() => expect(level()).toBe("78%"));
+    const fe = document.querySelector(".fe") as HTMLElement;
+    expect(parseFloat(fe.style.width)).toBeCloseTo(1600 * 0.78125, 1);
+    // The picture point under the pointer is still under it.
+    const r = svgRect();
+    expect(Math.abs((at.x - r.left) / r.width - 0.25) * r.width).toBeLessThan(1);
+    expect(Math.abs((at.y - r.top) / r.height - 0.5) * r.height).toBeLessThan(1);
+  });
+
+  it("+, keys and double-click zoom; − past the fit size returns to Fit", async () => {
+    render(<FrameStep />);
+    const level = () => screen.getByLabelText("Zoom level").textContent;
+    await waitFor(() => expect(screen.getByText(/^Fit · 63% · /)).toBeInTheDocument());
+    click("Zoom in");
+    expect(level()).toBe("67%");
+    click("Zoom out");
+    expect(level()).toBe("Fit");
+    fireEvent.keyDown(window, { key: "1" });
+    expect(level()).toBe("100%");
+    fireEvent.keyDown(window, { key: "=" });
+    expect(level()).toBe("150%");
+    fireEvent.keyDown(window, { key: "0" });
+    expect(level()).toBe("Fit");
+    fireEvent.doubleClick(document.querySelector(".fe")!, { clientX: 300, clientY: 300 });
+    expect(level()).toBe("100%");
+    fireEvent.keyDown(window, { key: "z" });
+    expect(level()).toBe("Fit");
+  });
+
+  it("dragging a corner when zoomed lands on the scan point under the pointer", async () => {
+    // jsdom has no SVG geometry: a CTM for the group as the browser makes it (no rotation), from the editor's box.
+    class Pt {
+      constructor(public x = 0, public y = 0) {}
+      matrixTransform(m: { a: number; d: number; e: number; f: number }) { return new Pt(m.a * this.x + m.e, m.d * this.y + m.f); }
+    }
+    vi.stubGlobal("DOMPoint", Pt);
+    Object.defineProperty(SVGElement.prototype, "getScreenCTM", {
+      configurable: true,
+      value() {
+        const r = svgRect();
+        const k = Math.min(r.width / 1.5, r.height / 1);
+        const ox = r.left + (r.width - 1.5 * k) / 2;
+        const oy = r.top + (r.height - k) / 2;
+        return { inverse: () => ({ a: 1 / k, d: 1 / k, e: -ox / k, f: -oy / k }) };
+      },
+    });
+    const spy = vi.spyOn(mockApi, "setGeometry");
+    render(<FrameStep />);
+    await waitFor(() => expect(screen.getByText(/^Fit · 63% · /)).toBeInTheDocument());
+    click("100%");
+    fireEvent.wheel(stageEl(), { deltaY: -300, clientX: 500, clientY: 400 });
+    const s = Number(screen.getByLabelText("Zoom level").textContent!.replace("%", "")) / 100;
+    expect(s).toBeGreaterThan(1);
+    const handle = screen.getByRole("slider", { name: "Top left corner" });
+    const r = svgRect();
+    // Drag to the screen point of scan (0.12, 0.15).
+    const to = { x: r.left + 0.12 * r.width, y: r.top + 0.15 * r.height };
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: to.x - 5, clientY: to.y - 5 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: to.x, clientY: to.y });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: to.x, clientY: to.y });
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    const [x, y] = lastOf(spy.mock.calls)[2].corners[0];
+    expect(x).toBeCloseTo(0.12, 3);
+    expect(y).toBeCloseTo(0.15, 3);
+    delete (SVGElement.prototype as { getScreenCTM?: unknown }).getScreenCTM;
+    vi.unstubAllGlobals();
+  });
+});
+
+const lastOf = <T,>(a: T[]): T => a[a.length - 1];

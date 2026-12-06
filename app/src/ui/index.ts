@@ -9,3 +9,4 @@ export { StatusBar } from "./StatusBar";
 export { Thumb, type ThumbProps } from "./Thumb";
 export { Filmstrip, type FilmstripProps } from "./Filmstrip";
 export { Histogram, type HistogramMode } from "./Histogram";
+export { ZoomControls, zoomKeys, wheelZoom, useWheel, type ZoomControlsProps } from "./Zoom";

@@ -191,15 +191,82 @@ describe("ColorStep", () => {
     await waitFor(() => expect(lastOf(views(spy)).mode).toBe("positive"));
   });
 
-  it("zoom 100% requests the full scan, Fit the proxy", async () => {
+  it("zooms with − readout + and Fit / 100%, all from the proxy in Fast mode", async () => {
     const spy = vi.spyOn(mockApi, "renderView");
     render(<ColorStep />);
     await waitFor(() => expect(spy).toHaveBeenCalled());
     expect(views(spy)[0].source).toBe("proxy");
     expect(views(spy)[0].rect).toEqual([0, 0, 1, 1]);
-    fireEvent.click(screen.getByRole("radio", { name: "100%" }));
-    await waitFor(() => expect(views(spy).some((v) => v.source === "full")).toBe(true));
-    expect(views(spy).find((v) => v.source === "full")!.rect[2]).toBeLessThan(1);
+    const level = () => screen.getByLabelText("Zoom level").textContent;
+    // The frame is 6059 x 4039; the unmeasured stage is 1600 wide, so Fit is 26%.
+    await waitFor(() => expect(screen.getByText(/^Fit · 26% · 6059 × 4039 px$/)).toBeInTheDocument());
+    expect(level()).toBe("Fit");
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    click("Zoom in");
+    expect(level()).toBe("33%");
+    expect(screen.getByText("33% · 6059 × 4039 px")).toBeInTheDocument();
+    click("Zoom out");
+    expect(level()).toBe("Fit");
+    click("100%");
+    expect(level()).toBe("100%");
+    await waitFor(() => expect(lastOf(views(spy)).rect[2]).toBeLessThan(1));
+    click("Fit");
+    expect(level()).toBe("Fit");
+    expect(views(spy).every((v) => v.source === "proxy")).toBe(true);
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+  });
+
+  it("keys: = and + in, - out, 0 Fit, 1 100%, Z Fit and 100% in turn; none while typing", async () => {
+    render(<ColorStep />);
+    const level = () => screen.getByLabelText("Zoom level").textContent;
+    const key = (k: string, target: Window | Element = window) => fireEvent.keyDown(target, { key: k });
+    await waitFor(() => expect(screen.getByText(/^Fit · 26%/)).toBeInTheDocument());
+    key("=");
+    expect(level()).toBe("33%");
+    key("+");
+    expect(level()).toBe("50%");
+    key("-");
+    expect(level()).toBe("33%");
+    key("-");
+    expect(level()).toBe("Fit");
+    key("-");
+    expect(level()).toBe("Fit");
+    key("1");
+    expect(level()).toBe("100%");
+    key("0");
+    expect(level()).toBe("Fit");
+    key("z");
+    expect(level()).toBe("100%");
+    key("z");
+    expect(level()).toBe("Fit");
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    for (const k of ["=", "1", "z", "q"]) key(k, input);
+    expect(level()).toBe("Fit");
+    expect(screen.getByRole("button", { name: /Full quality/ })).toHaveAttribute("aria-pressed", "false");
+    input.remove();
+  });
+
+  it("Full quality (Q) renders every view from the full scan, keeps it on between frames, and is off on reopening", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    const { unmount } = render(<ColorStep />);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(screen.getByText("Preview: fast")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "q" });
+    expect(screen.getByRole("button", { name: /Full quality/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Preview: full quality")).toBeInTheDocument();
+    await waitFor(() => expect(views(spy).some((v) => v.source === "full" && v.rect[2] === 1)).toBe(true));
+    spy.mockClear();
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(spy.mock.calls[0][1]).toBe("f2");
+    expect(views(spy)[0].source).toBe("full");
+    unmount();
+    spy.mockClear();
+    render(<ColorStep />);
+    expect(screen.getByRole("button", { name: /Full quality/ })).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(views(spy).every((v) => v.source === "proxy")).toBe(true);
   });
 
   it("Cmd+C then Cmd+V on another frame saves the copied adjust there", async () => {
@@ -248,7 +315,8 @@ describe("ColorStep", () => {
       expect(within(bar).queryByRole("button", { name })).toBeNull();
     }
     openMore();
-    for (const name of ["Clipping overlay", "Grid", "Pixel readout", "Show negative", "Zoom to 200%"]) expect(menuToggle(name)).toBeInTheDocument();
+    for (const name of ["Clipping overlay", "Grid", "Pixel readout", "Show negative"]) expect(menuToggle(name)).toBeInTheDocument();
+    expect(within(screen.getByRole("menu")).queryByRole("menuitemcheckbox", { name: /Zoom/ })).toBeNull();
     for (const name of ["Copy settings", "Paste settings", "Sync to selected frames", "Auto points", "Reset frame"]) expect(menuItem(name)).toBeInTheDocument();
   });
 

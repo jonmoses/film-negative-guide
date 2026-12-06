@@ -52,6 +52,15 @@ button.primary:disabled, .cta:disabled { opacity: .4; cursor: default; }
 .sg button { background: none; border: 0; border-radius: 4px; padding: 3px 11px; color: var(--dim); font: 400 13px var(--font-sans); cursor: pointer; }
 .sg button:hover { color: var(--ink); }
 .sg button[aria-checked="true"] { background: var(--raise); color: var(--ink); }
+.sg button[aria-pressed="true"] { background: var(--raise); color: var(--ink); }
+.sg button:disabled { opacity: .4; cursor: default; }
+/* Zoom: − readout +, then Fit and 100%. The readout is read-only. */
+.zm { display: inline-flex; align-items: center; gap: 6px; }
+.zm-step { display: inline-flex; align-items: center; background: var(--well); border-radius: 6px; padding: 2px; }
+.zm-step button { background: none; border: 0; border-radius: 4px; width: 24px; padding: 2px 0; color: var(--dim); font: 400 15px/1.2 var(--font-sans); cursor: pointer; }
+.zm-step button:hover:not(:disabled) { color: var(--ink); background: var(--raise); }
+.zm-step button:disabled { opacity: .35; cursor: default; }
+.zm-val { min-width: 42px; text-align: center; font: 400 13px var(--font-mono); color: var(--ink); user-select: none; }
 
 /* More menu */
 .menu-wrap { position: relative; display: inline-flex; }

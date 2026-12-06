@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../../api";
 import type { AdjustOverride, Id, Probe, ViewRequest } from "../../api";
 import { latestOnly } from "../../lib/latest";
+import { PROXY_EDGE, clamp, keptCenter, scaleOf, toggleFit, visibleRect, zoomCenter, type Rect, type Vec, type Zoom } from "../../lib/zoom";
+import { useWheel, wheelZoom } from "../../ui";
 
-export type Zoom = "fit" | 0.5 | 1 | 2;
+export type { Zoom } from "../../lib/zoom";
 export type ViewMode = "positive" | "negative" | "split";
 
 export interface ViewerProps {
@@ -12,7 +14,16 @@ export interface ViewerProps {
   override?: AdjustOverride;
   /** Changes whenever the saved adjust or tuning changes, so the picture is requested again. */
   version?: string;
+  /** "fit" or a scale: screen pixels per pixel of the full-resolution frame. */
   zoom: Zoom;
+  /** A zoom asked for on the picture (wheel, pinch, double-click). */
+  onZoom?: (zoom: Zoom) => void;
+  /** The scale at which the frame fits the stage, whenever it changes. */
+  onFit?: (fit: number) => void;
+  /** Full quality: every view comes from the full-resolution decode instead of the proxy. */
+  full?: boolean;
+  /** "Load full quality" on the Soft preview chip. */
+  onLoadFull?: () => void;
   mode: ViewMode;
   clipping: boolean;
   grid: boolean;
@@ -22,32 +33,37 @@ export interface ViewerProps {
   onRenderMs?: (ms: number) => void;
 }
 
-type Rect = [number, number, number, number];
-
-const DEBOUNCE_MS = 80;
 const PROBE_MS = 60;
 const MAX_OUT = 4096;
 /** Stage width assumed before the stage has been measured. */
 const FALLBACK_W = 1600;
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const outSize = (v: number) => clamp(Math.round(v), 1, MAX_OUT);
-
-/** The visible part of the frame at `zoom`, centered on `center` and kept inside the frame. */
-function visibleRect(stage: { w: number; h: number }, size: [number, number], zoom: number, center: [number, number]): Rect {
-  const w = Math.min(1, stage.w / (size[0] * zoom));
-  const h = Math.min(1, stage.h / (size[1] * zoom));
-  const x = clamp(center[0] - w / 2, 0, 1 - w);
-  const y = clamp(center[1] - h / 2, 0, 1 - h);
-  return [x, y, w, h];
+/** Output pixels for a region `w` x `h` screen pixels: at most MAX_OUT on the long edge, aspect kept. */
+function outSize(w: number, h: number): [number, number] {
+  const m = Math.min(1, MAX_OUT / Math.max(w, h, 1));
+  return [clamp(Math.round(w * m), 1, MAX_OUT), clamp(Math.round(h * m), 1, MAX_OUT)];
 }
 
-interface Shot { url: string; source: "proxy" | "full" }
+interface Shot { url: string; source: "proxy" | "full"; rect: Rect; frameId: Id }
 
-/** One image channel (positive or negative): debounced; a response is shown unless a newer one is on screen. */
+/** Runs `fn` once on the next animation frame, replacing any call not yet run. */
+function nextFrame(fn: () => void): () => void {
+  if (typeof requestAnimationFrame === "function") {
+    const id = requestAnimationFrame(fn);
+    return () => cancelAnimationFrame(id);
+  }
+  const t = setTimeout(fn, 16);
+  return () => clearTimeout(t);
+}
+
+/**
+ * One image channel. Requests are coalesced to at most one per animation frame and one in flight;
+ * a response is shown unless a newer one is already on screen, and never for another roll or frame.
+ */
 function useView(
   rollId: Id, frameId: Id, view: ViewRequest | null, override: AdjustOverride | undefined, version: string,
   onMs?: (ms: number) => void,
+  onError?: (source: "proxy" | "full", frameId: Id) => void,
 ): Shot | null {
   const [shot, setShot] = useState<Shot | null>(null);
   const seq = useRef(0);
@@ -58,25 +74,35 @@ function useView(
   const urlRef = useRef<string | null>(null);
   const onMsRef = useRef(onMs);
   onMsRef.current = onMs;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   const request = useMemo(
     () =>
       latestOnly(
         async (n: number, r: Id, f: Id, v: ViewRequest, o: AdjustOverride | undefined) => {
           const t0 = performance.now();
-          const blob = await api.renderView(r, f, v, o);
-          return { n, r, f, blob, source: v.source, ms: performance.now() - t0 };
+          try {
+            const blob = await api.renderView(r, f, v, o);
+            return { n, r, f, v, blob, ms: performance.now() - t0 };
+          } catch {
+            return { n, r, f, v, blob: null, ms: 0 };
+          }
         },
-        ({ n, r, f, blob, source, ms }) => {
+        ({ n, r, f, v, blob, ms }) => {
+          if (!alive.current || r !== current.current[0] || f !== current.current[1]) return;
+          if (!blob) {
+            onErrorRef.current?.(v.source, f);
+            return;
+          }
           // latestOnly runs calls in order, so this is newer than what is on screen unless
-          // a later one was already shown; a picture of another roll or frame is never shown.
-          if (!alive.current || n < shownSeq.current) return;
-          if (r !== current.current[0] || f !== current.current[1]) return;
+          // a later one was already shown.
+          if (n < shownSeq.current) return;
           shownSeq.current = n;
           const url = URL.createObjectURL(blob);
           if (urlRef.current) URL.revokeObjectURL(urlRef.current);
           urlRef.current = url;
-          setShot({ url, source });
+          setShot({ url, source: v.source, rect: v.rect, frameId: f });
           onMsRef.current?.(Math.round(ms));
         },
       ),
@@ -96,23 +122,36 @@ function useView(
   useEffect(() => {
     if (!view) return;
     const n = ++seq.current;
-    const t = setTimeout(() => request(n, rollId, frameId, view, override), DEBOUNCE_MS);
-    return () => clearTimeout(t);
+    return nextFrame(() => request(n, rollId, frameId, view, override));
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return shot;
 }
 
+/** Where a picture rendered for `shot` sits inside the box showing `rect`: it follows zoom and pan at once. */
+function placed(shot: Rect, rect: Rect): CSSProperties {
+  const pc = (v: number) => `${v * 100}%`;
+  return {
+    left: pc((shot[0] - rect[0]) / rect[2]),
+    top: pc((shot[1] - rect[1]) / rect[3]),
+    width: pc(shot[2] / rect[2]),
+    height: pc(shot[3] / rect[3]),
+  };
+}
+
 const pct = (v: number) => `${Math.round((v / 255) * 100)}%`;
 
-export default function Viewer({ rollId, frameId, override, version = "", zoom, mode, clipping, grid, readout, frameSize, onRenderMs }: ViewerProps) {
+export default function Viewer({
+  rollId, frameId, override, version = "", zoom, onZoom, onFit, full = false, onLoadFull, mode, clipping, grid, readout, frameSize,
+  onRenderMs,
+}: ViewerProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
-  const [center, setCenter] = useState<[number, number]>([0.5, 0.5]);
+  const [center, setCenter] = useState<Vec>([0.5, 0.5]);
   const [split, setSplit] = useState(0.62);
-  const [fullSeen, setFullSeen] = useState(false);
+  const [failedFor, setFailedFor] = useState<Id | null>(null);
   const [probe, setProbe] = useState<{ p: Probe; left: number; top: number } | null>(null);
-  const pan = useRef<{ id: number; x: number; y: number; center: [number, number] } | null>(null);
+  const pan = useRef<{ id: number; x: number; y: number; center: Vec } | null>(null);
   const divider = useRef<number | null>(null);
   const lastProbe = useRef(0);
 
@@ -132,57 +171,90 @@ export default function Viewer({ rollId, frameId, override, version = "", zoom, 
 
   useEffect(() => {
     setCenter([0.5, 0.5]);
-    setFullSeen(false);
     setProbe(null);
   }, [rollId, frameId]);
   useEffect(() => {
-    if (zoom === "fit") setFullSeen(false);
-  }, [zoom]);
+    if (!full) setFailedFor(null);
+  }, [full]);
 
-  const size: [number, number] = frameSize && frameSize[0] > 0 && frameSize[1] > 0 ? frameSize : [3, 2];
+  const size: Vec = frameSize && frameSize[0] > 0 && frameSize[1] > 0 ? frameSize : [3, 2];
   const aspect = size[0] / size[1];
   const box = stage.w > 0 && stage.h > 0 ? stage : { w: FALLBACK_W, h: Math.round(FALLBACK_W / aspect) };
   const dpr = typeof window !== "undefined" && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
 
-  // Fit: the frame contained in the stage. Zoom: the visible region at that scale.
-  const k = Math.min(box.w / size[0], box.h / size[1]);
-  const fitView = { source: "proxy" as const, rect: [0, 0, 1, 1] as Rect, out_width: outSize(size[0] * k * dpr), out_height: outSize(size[1] * k * dpr) };
-  let zoomView: typeof fitView | { source: "full"; rect: Rect; out_width: number; out_height: number } | null = null;
-  if (zoom !== "fit" && frameSize) {
-    const rect = visibleRect(box, size, zoom, center);
-    zoomView = { source: "full", rect, out_width: outSize(rect[2] * size[0] * zoom * dpr), out_height: outSize(rect[3] * size[1] * zoom * dpr) };
-  }
-  const geometry = zoomView ?? fitView;
+  const fit = Math.min(box.w / size[0], box.h / size[1]);
+  const zoomed = zoom !== "fit" && !!frameSize;
+  const scale = zoomed ? scaleOf(zoom, fit) : fit;
+  useEffect(() => {
+    if (frameSize) onFit?.(fit);
+  }, [fit, !!frameSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The latest zoom and center, for wheel events that arrive before the next render.
+  const live = useRef({ zoom, center, fit, box, size });
+  live.current = { zoom, center, fit, box, size };
+
+  const rect: Rect = zoomed ? visibleRect(box, size, scale, center) : [0, 0, 1, 1];
+  const imgW = Math.min(box.w, size[0] * scale);
+  const imgH = Math.min(box.h, size[1] * scale);
+  const [outW, outH] = outSize(rect[2] * size[0] * scale * dpr, rect[3] * size[1] * scale * dpr);
+
+  const failed = full && failedFor === frameId;
+  const useFull = full && !failed;
+  const geometry = { source: (useFull ? "full" : "proxy") as "full" | "proxy", rect, out_width: outW, out_height: outH };
   const wantsPositive = mode !== "negative";
   const wantsNegative = mode !== "positive";
+  const onError = (source: "proxy" | "full", f: Id) => {
+    if (source === "full") setFailedFor(f);
+  };
 
   const positive = useView(
-    rollId, frameId, wantsPositive ? { ...geometry, mode: "positive", clipping } : null, override, version, onRenderMs,
+    rollId, frameId, wantsPositive ? { ...geometry, mode: "positive", clipping } : null, override, version, onRenderMs, onError,
   );
   const negative = useView(
     rollId, frameId, wantsNegative ? { ...geometry, mode: "negative", clipping: false } : null, override, version,
-    mode === "negative" ? onRenderMs : undefined,
+    mode === "negative" ? onRenderMs : undefined, onError,
   );
-  // A proxy shown under the loading note while the first full response is on its way.
-  const proxyUnder = useView(rollId, frameId, zoom !== "fit" && !fullSeen ? { ...fitView, mode: wantsPositive ? "positive" : "negative", clipping: false } : null, override, version);
-
   const main = wantsPositive ? positive : negative;
-  const fullArrived = main?.source === "full";
-  useEffect(() => {
-    if (zoom !== "fit" && fullArrived) setFullSeen(true);
-  }, [zoom, fullArrived]);
-  const loading = zoom !== "fit" && !fullSeen;
-  const shown = loading && main?.source !== "full" ? proxyUnder ?? main : main;
+  const fullReady = !!main && main.source === "full" && main.frameId === frameId;
+  const loadingFull = useFull && !!frameSize && !fullReady;
+  // The fast view kept on screen while the first full render of this frame is on its way.
+  const fast = useView(
+    rollId, frameId,
+    loadingFull ? { ...geometry, source: "proxy", mode: wantsPositive ? "positive" : "negative", clipping: wantsPositive && clipping } : null,
+    override, version,
+  );
+  const shown = loadingFull && fast && fast.frameId === frameId ? fast : main;
 
-  // Placement of the picture inside the stage.
-  const imgW = zoomView ? Math.min(box.w, size[0] * (zoom as number)) : size[0] * k;
-  const imgH = zoomView ? Math.min(box.h, size[1] * (zoom as number)) : size[1] * k;
-  const rect: Rect = zoomView ? zoomView.rect : [0, 0, 1, 1];
+  // Fast mode shown larger than the proxy's own pixels.
+  const proxyScale = Math.min(1, PROXY_EDGE / Math.max(size[0], size[1]));
+  const soft = !full && !!frameSize && scale > proxyScale * 1.01;
+
+  const setZoomAt = (next: Zoom, at: Vec | null) => {
+    const l = live.current;
+    if (next === l.zoom) return;
+    const from = scaleOf(l.zoom, l.fit);
+    const to = scaleOf(next, l.fit);
+    const c = next === "fit" ? ([0.5, 0.5] as Vec) : zoomCenter(l.box, l.size, from, to, l.center, at);
+    live.current = { ...l, zoom: next, center: c };
+    setCenter(c);
+    onZoom?.(next);
+  };
+
+  useWheel(stageRef, (e, at) => {
+    const l = live.current;
+    if (!frameSize) return;
+    setZoomAt(wheelZoom(e, l.zoom, l.fit), at);
+  });
+
+  const stageAt = (e: { clientX: number; clientY: number }): Vec => {
+    const r = stageRef.current?.getBoundingClientRect();
+    return r ? [e.clientX - r.left, e.clientY - r.top] : [box.w / 2, box.h / 2];
+  };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || zoom === "fit") return;
+    if (e.button !== 0 || !zoomed) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, center };
+    pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, center: keptCenter(box, size, scale, center) };
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -193,12 +265,11 @@ export default function Viewer({ rollId, frameId, override, version = "", zoom, 
       return;
     }
     const p = pan.current;
-    if (p && p.id === e.pointerId && zoom !== "fit") {
-      const z = zoom as number;
-      setCenter([
-        clamp(p.center[0] - (e.clientX - p.x) / (size[0] * z), 0, 1),
-        clamp(p.center[1] - (e.clientY - p.y) / (size[1] * z), 0, 1),
-      ]);
+    if (p && p.id === e.pointerId && zoomed) {
+      setCenter(keptCenter(box, size, scale, [
+        p.center[0] - (e.clientX - p.x) / (size[0] * scale),
+        p.center[1] - (e.clientY - p.y) / (size[1] * scale),
+      ]));
       return;
     }
     if (!readout) return;
@@ -226,7 +297,7 @@ export default function Viewer({ rollId, frameId, override, version = "", zoom, 
   };
 
   return (
-    <div ref={stageRef} className={zoom === "fit" ? "cv-stage fit" : "cv-stage zoomed"}>
+    <div ref={stageRef} className={zoomed ? "cv-stage zoomed" : "cv-stage fit"}>
       <div
         className="cv-pic"
         style={{ width: imgW, height: imgH }}
@@ -235,13 +306,21 @@ export default function Viewer({ rollId, frameId, override, version = "", zoom, 
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onPointerLeave={() => setProbe(null)}
+        onDoubleClick={(e) => {
+          if ((e.target as Element).closest?.(".cv-split") || !frameSize) return;
+          setZoomAt(toggleFit(live.current.zoom, live.current.fit), stageAt(e));
+        }}
       >
-        {shown && <img className="cv-img" src={shown.url} alt={wantsPositive ? "Positive" : "Negative"} draggable={false} />}
-        {mode === "split" && negative && (!loading || negative.source === "full") && (
-          <div className="cv-neg" style={{ clipPath: `inset(0 0 0 ${split * 100}%)` }}>
-            <img className="cv-img" src={negative.url} alt="Negative" draggable={false} />
-          </div>
-        )}
+        <div className="cv-imgs">
+          {shown && (
+            <img className="cv-img" src={shown.url} alt={wantsPositive ? "Positive" : "Negative"} draggable={false} style={placed(shown.rect, rect)} />
+          )}
+          {mode === "split" && negative && (
+            <div className="cv-neg" style={{ clipPath: `inset(0 0 0 ${split * 100}%)` }}>
+              <img className="cv-img" src={negative.url} alt="Negative" draggable={false} style={placed(negative.rect, rect)} />
+            </div>
+          )}
+        </div>
         {mode === "split" && (
           <>
             <span className="cv-lbl l">After</span>
@@ -283,8 +362,15 @@ export default function Viewer({ rollId, frameId, override, version = "", zoom, 
             </div>
           </>
         )}
-        {loading && <div className="cv-loading" role="status">Loading full resolution…</div>}
       </div>
+      {loadingFull && <div className="cv-chip" role="status">Loading full quality…</div>}
+      {failed && <div className="cv-chip" role="status">Full quality is not available for this frame</div>}
+      {soft && (
+        <div className="cv-soft" role="status">
+          <span>Soft preview</span>
+          <button type="button" onClick={() => onLoadFull?.()}>Load full quality</button>
+        </div>
+      )}
     </div>
   );
 }
