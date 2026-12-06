@@ -1,26 +1,37 @@
-.library.lib-glow { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
-.lib-glow::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 55% 75% at 0 0, rgba(255, 45, 20, 0.26), transparent 70%); pointer-events: none; }
-.lib-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 0.7em; padding: 0.7em 1.4em; }
-.lib-title { font: italic 600 1.4em/1 Fraunces, serif; }
-.lib-sub { font: 400 0.76em "IBM Plex Mono", monospace; letter-spacing: 0.12em; color: var(--dim); }
+/* Library. Values follow option C of docs/design/darkroom-timer.html; one typeface throughout. */
+.library { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--bg); }
+.lib-top { position: relative; z-index: 7; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 18px; border-bottom: 1px solid var(--line); flex: none; }
+.lib-title { font: 600 15px/1 var(--font-sans); letter-spacing: .01em; }
+.lib-sub { font-size: 13px; color: var(--dim); margin-left: 4px; }
 .lib-sp { flex: 1; }
-.lib-search { font: 400 0.88em "IBM Plex Mono", monospace; border: 0.08em solid #4a1d15; border-radius: 2em; padding: 0.3em 1em; background: transparent; color: inherit; width: 16em; }
-.lib-pill { font: 400 0.8em "IBM Plex Mono", monospace; letter-spacing: 0.08em; color: #c98b7e; background: transparent; border: 0.08em solid #4a1d15; padding: 0.4em 0.9em; border-radius: 2em; white-space: nowrap; }
+.lib-search { font: 400 13px var(--font-sans); border: 0; border-radius: 6px; padding: 5px 10px; background: var(--well); color: inherit; width: 16em; }
+.lib-search::placeholder { color: var(--dim); }
+.lib-note { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 13px; flex: none; }
+.lib-note p { margin: 0; flex: 1; }
 .lib-body { position: relative; z-index: 2; flex: 1; overflow: auto; }
-.lib-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(14em, 1fr)); gap: 1.4em; padding: 1.1em 1.4em; align-content: start; }
-.lib-card { all: unset; cursor: pointer; display: block; transition: transform 0.3s cubic-bezier(0.2, 1.6, 0.4, 1); }
-.lib-card:hover { transform: translateY(-0.4em); }
-.lib-card:focus-visible .lib-mat { box-shadow: 0 1em 2em rgba(0, 0, 0, 0.75), 0 0 0 0.14em var(--red), 0 0 2em rgba(255, 74, 42, 0.5); }
-.lib-mat { background: var(--paper); padding: 0.5em; box-shadow: 0 1em 2em rgba(0, 0, 0, 0.75); display: grid; grid-template-columns: 2fr 1fr; gap: 0.25em; min-height: 8em; }
-.lib-mat .thm { width: 100%; height: 100%; aspect-ratio: 1; object-fit: cover; }
-.lib-mat > div { display: grid; gap: 0.25em; }
-.lib-name { margin: 0.55em 0 0.2em; font: italic 600 1.3em/1.1 Fraunces, serif; }
-.lib-meta { font: 400 0.76em/1.5 "IBM Plex Mono", monospace; color: var(--dim); }
-.lib-card .pb { height: 0.22em; margin-top: 0.4em; }
-.lib-table { width: calc(100% - 2.8em); margin: 1.1em 1.4em; border-collapse: collapse; font: 400 0.82em "IBM Plex Mono", monospace; }
-.lib-table th { text-align: left; color: var(--dim); font-weight: 400; letter-spacing: 0.08em; padding: 0.3em 0.5em; border-bottom: 0.06em solid #4a1d15; }
-.lib-table td { padding: 0.35em 0.5em; border-bottom: 0.06em solid #20100c; }
+.lib-body > .empty { padding: 18px; margin: 0; }
+.lib-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 26px; padding: 22px 22px; align-content: start; }
+.lib-card { cursor: pointer; display: block; align-self: start; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
+.lib-card:hover { transform: translateY(-4px); }
+.lib-card:has(.lib-name:focus-visible) .lib-mat { outline: 2px solid var(--red); outline-offset: 3px; }
+.lib-mat { background: var(--paper); padding: 8px; box-shadow: 0 14px 30px rgba(0, 0, 0, .6); display: grid; grid-template-columns: 2fr 1fr; gap: 4px; aspect-ratio: 3 / 2; overflow: hidden; }
+.lib-mat > * { min-width: 0; min-height: 0; }
+.lib-mat .thm { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.lib-mat > div { display: grid; grid-template-rows: 1fr 1fr; gap: 4px; }
+.lib-mat > .thm:only-child { grid-column: 1 / -1; }
+.lib-head { display: flex; align-items: center; gap: 8px; margin: 10px 0 3px; }
+.lib-name { all: unset; cursor: pointer; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 19px/1.15 var(--font-sans); color: var(--ink); }
+.lib-name:focus-visible { outline: none; }
+.lib-details.tool { flex: none; padding: 3px 0 3px 8px; font-size: 11px; }
+.lib-card .lib-details { opacity: .75; }
+.lib-card:hover .lib-details, .lib-card .lib-details:focus-visible { opacity: 1; }
+.lib-meta { font: 400 11px/1.55 var(--font-mono); color: var(--dim); }
+.lib-card .pb { margin-top: 7px; }
+.lib-table { width: calc(100% - 44px); margin: 16px 22px; border-collapse: collapse; font: 400 13px var(--font-mono); }
+.lib-table th { text-align: left; color: var(--dim); font: 400 13px var(--font-sans); padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.lib-table td { padding: 6px 8px; border-bottom: 1px solid #1a1a1a; }
 .lib-table tbody tr { cursor: pointer; }
-.lib-table tbody tr:hover { background: rgba(255, 45, 20, 0.06); }
-.lib-link { all: unset; cursor: pointer; }
-.lib-foot { position: relative; z-index: 2; display: flex; align-items: center; gap: 0.7em; padding: 0.5em 1.4em; border-top: 0.06em solid #20100c; font: 400 0.8em "IBM Plex Mono", monospace; color: var(--dim); }
+.lib-table tbody tr:hover { background: #161616; }
+.lib-link { all: unset; cursor: pointer; font-family: var(--font-sans); font-weight: 600; }
+.lib-table td.lib-act { padding: 2px 8px; text-align: right; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

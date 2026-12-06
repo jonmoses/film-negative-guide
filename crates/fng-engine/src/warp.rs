@@ -214,6 +214,27 @@ pub fn crop(img: &Image16, rect: [f32; 4]) -> Image16 {
     Image16 { width: cw, height: ch, data }
 }
 
+/// The region `rect` (`[x, y, w, h]` normalized) resampled bilinearly to exactly `width` x `height`.
+/// Unlike `crop`, the region's edges are not rounded to whole pixels, so an enlarged region sits
+/// exactly where `rect` says; use it when the output is larger than the region's own pixels.
+pub fn crop_resized(img: &Image16, rect: [f32; 4], width: u32, height: u32) -> Image16 {
+    let (width, height) = (width.max(1), height.max(1));
+    let (iw, ih) = (img.width.max(1) as f64, img.height.max(1) as f64);
+    let x0 = rect[0].clamp(0.0, 1.0) as f64 * iw;
+    let y0 = rect[1].clamp(0.0, 1.0) as f64 * ih;
+    let sx = rect[2].max(0.0) as f64 * iw / width as f64;
+    let sy = rect[3].max(0.0) as f64 * ih / height as f64;
+    let mut data = vec![0u16; (width * height * 3) as usize];
+    data.par_chunks_mut(width as usize * 3).enumerate().for_each(|(v, row)| {
+        let y = y0 + (v as f64 + 0.5) * sy - 0.5;
+        for u in 0..width as usize {
+            let x = x0 + (u as f64 + 0.5) * sx - 0.5;
+            sample(img, x, y, Interp::Bilinear, &mut row[u * 3..u * 3 + 3]);
+        }
+    });
+    Image16 { width, height, data }
+}
+
 pub fn extract_frame(img: &Image16, geom: &Geometry, interp: Interp, max_long_edge: Option<u32>) -> Image16 {
     let (p, mut ow, mut oh) = quad_and_size(img.width, img.height, geom);
     if let Some(m) = max_long_edge {
@@ -381,5 +402,23 @@ mod tests {
         assert_eq!(px(&out, 0, 0), px(&src, 4, 3));
         let tiny = crop(&src, [2.0, -1.0, 0.0, 0.0]);
         assert_eq!((tiny.width, tiny.height), (1, 1));
+    }
+
+    #[test]
+    fn warp_crop_resized_keeps_sub_pixel_position() {
+        // x channel is 1500 per pixel. A region starting a quarter pixel in, enlarged 8 times:
+        // output pixel u samples source x = 0.25 + (u + 0.5) / 8 - 0.5.
+        let src = gradient(8, 6);
+        let rect = [0.25 / 8.0, 0.0, 2.0 / 8.0, 1.0];
+        let out = crop_resized(&src, rect, 16, 6);
+        assert_eq!((out.width, out.height), (16, 6));
+        for u in [0u32, 7, 15] {
+            let x = (0.25 + (u as f64 + 0.5) / 8.0 - 0.5).max(0.0);
+            let want = (x * 1500.0).round() as i64;
+            assert!((px(&out, u, 2)[0] as i64 - want).abs() <= 1, "u {u}: {} vs {want}", px(&out, u, 2)[0]);
+        }
+        // A whole-pixel rect at the same size is the same as crop.
+        let same = crop_resized(&src, [0.5, 0.5, 0.5, 0.5], 4, 3);
+        assert_eq!(same.data, crop(&src, [0.5, 0.5, 0.5, 0.5]).data);
     }
 }

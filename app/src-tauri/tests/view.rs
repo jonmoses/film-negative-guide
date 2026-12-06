@@ -52,7 +52,7 @@ fn setup() -> Env {
         write_scan(s);
     }
     let state = AppState::new(settings_path).unwrap();
-    let target = ImportTarget::Roll { name: "T".into(), film_stock: "Test".into() };
+    let target = ImportTarget::roll("T", "Test");
     let roll = import_pipeline(&state, &sources, &target, |_| {}).unwrap().roll;
     Env { _dir: dir, state, roll }
 }
@@ -200,4 +200,22 @@ fn concurrent_full_views_decode_once() {
         b.join().unwrap();
     });
     assert_eq!(FULL_DECODES.load(Ordering::SeqCst) - before, 1);
+}
+
+#[test]
+fn render_view_proxy_enlarged_rect_has_requested_size() {
+    let env = setup();
+    let f = &env.roll.frames[0];
+    // A small part of the proxy shown at many times its own pixels, as a Fast view at 800% asks.
+    let v = view(ViewSource::Proxy, [0.4013, 0.3021, 0.05, 0.05], 1200, 800);
+    let img = decode_jpeg(&render_view(&env.state, &env.roll.id, &f.id, &v, None).unwrap());
+    assert_eq!((img.width(), img.height()), (1200, 800));
+    let fit = view(ViewSource::Proxy, [0.0, 0.0, 1.0, 1.0], 120, 80);
+    let whole = decode_jpeg(&render_view(&env.state, &env.roll.id, &f.id, &fit, None).unwrap());
+    // The enlarged view's center pixel matches the whole frame's pixel at the rect's center.
+    let a = img.get_pixel(600, 400).0;
+    let b = whole.get_pixel((0.4263 * 120.0) as u32, (0.3271 * 80.0) as u32).0;
+    for c in 0..3 {
+        assert!((a[c] as i32 - b[c] as i32).abs() < 60, "{a:?} vs {b:?}");
+    }
 }

@@ -1,67 +1,91 @@
-/* Color step. Values follow the Color section of docs/design/lights-on-pro.html. */
-.cs { display: flex; flex-direction: column; height: 100vh; min-height: 0; background: var(--bg); color: var(--ink); }
-.cs .pill { font: 400 10.5px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: #c98b7e; background: none; border: 1px solid var(--edge); padding: 5px 12px; border-radius: 20px; white-space: nowrap; cursor: pointer; }
-.cs .pill:hover { border-color: var(--deep); }
-.cs .ok { color: var(--ok); }
-.cs .warn { color: var(--warn); }
+/* Color step. Values follow option C of docs/design/darkroom-timer.html. */
+.cs { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); }
 .cs .cr { color: var(--ch-r); }
 .cs .cg { color: var(--ch-g); }
 .cs .cb { color: var(--ch-b); }
-.cs .dot { color: var(--red); font-weight: 400; }
-.cs-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cs .dot { color: var(--red); }
+.cs-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 11px; }
 .cs-body { flex: 1; min-height: 0; display: flex; }
-.cs-body .pan .grow { flex: 1; min-height: 0; }
+
+/* Scope: This frame (red) or Whole roll (amber). One attribute on the root,
+   data-scope="frame" | "roll", drives the colors below. */
+.cs { --scope: var(--red); }
+.cs[data-scope="roll"] { --scope: var(--amber); }
+.cs[data-scope="roll"] .pan.r { --sld-accent: var(--amber); --sld-glow: rgba(224, 160, 60, .6); border-left: 3px solid var(--amber); }
+.pan > .cs-scope { margin: 0; display: grid; grid-template-columns: 1fr 1fr; flex: none; }
+.cs-scope button { background: var(--bg); border: 0; border-bottom: 2px solid #242424; padding: 11px 0; font: 600 13px var(--font-sans); color: var(--dim); cursor: pointer; }
+.cs-scope button:hover { color: var(--ink); }
+.cs-scope button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.cs-scope button[aria-selected="true"] { background: var(--scope); border-bottom-color: var(--scope); color: #120503; }
+.pan > .cs-banner { margin: 0; flex: none; padding: 8px 14px; background: #3a2a10; color: #f1c77c; font: 500 13px var(--font-sans); }
+.cs-sep { border: 0; border-top: 1px solid #242424; margin: 8px 0; }
+/* In roll mode every frame in the strip is outlined, the current one thicker. */
+.cs[data-scope="roll"] .strip .th { opacity: 1; }
+.cs[data-scope="roll"] .strip .th .pic { outline: 2px solid var(--amber); outline-offset: 1px; }
+.cs[data-scope="roll"] .strip .th.on .pic { outline-width: 3px; }
+
+/* Right panel */
+.cs-hist-modes { display: flex; justify-content: flex-end; margin-top: 6px; }
+.cs-hist-modes .sg button { padding: 1px 8px; font-size: 11px; }
+.cs-note { font-size: 11px; color: var(--dim); margin: 6px 0 0; }
+.cs .pan-end { text-align: center; }
 
 /* History */
-.hl { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.hl { list-style: none; margin: 0; padding: 0; font-size: 13px; }
 .hl li button { all: unset; box-sizing: border-box; width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; color: var(--dim); cursor: pointer; }
 .hl li button:hover { color: var(--ink); }
 .hl li button:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
-.hl li.on button { color: var(--hi); }
-.hl li.undone button { color: var(--deep); }
+.hl li.on button { color: var(--ink); }
+.hl li.undone button { color: #5a534d; }
 
-/* Center. The stage is neutral gray: no red glow or red fill. */
+/* Center. The stage is flat neutral gray. */
 .cs-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.cv-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: radial-gradient(ellipse at center, var(--stage-a) 0, var(--stage-b) 75%); display: flex; align-items: center; justify-content: center; }
+.cv-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--stage-a); display: flex; align-items: center; justify-content: center; }
 .cv-stage.zoomed .cv-pic { cursor: grab; }
 .cv-stage.zoomed .cv-pic:active { cursor: grabbing; }
-.cs-empty { color: #9a9a9a; font: italic 400 16px var(--font-serif); }
-.cv-pic { position: relative; flex: none; max-width: 100%; max-height: 100%; box-shadow: 0 18px 40px rgba(0, 0, 0, .7); touch-action: none; user-select: none; }
-.cv-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.cs-empty { color: #9a9a9a; font: 400 15px var(--font-sans); }
+.cv-pic { position: relative; flex: none; max-width: 100%; max-height: 100%; box-shadow: 0 14px 40px rgba(0, 0, 0, .6); touch-action: none; user-select: none; }
+/* Each picture is placed by the rect it was rendered for, so zoom and pan move it at once and a
+   sharper render replaces it when it arrives. */
+.cv-imgs { position: absolute; inset: 0; overflow: hidden; }
+.cv-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; display: block; }
 .cv-neg { position: absolute; inset: 0; }
-.cv-split { position: absolute; top: -3%; bottom: -3%; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 6px #000; cursor: ew-resize; z-index: 2; }
-.cv-split::after { content: "◂ ▸"; position: absolute; top: 50%; left: -18px; width: 38px; text-align: center; background: #fff; color: #111; border-radius: 12px; font-size: 10px; padding: 1px 0; }
-.cv-lbl { position: absolute; top: 8px; font: 500 10px var(--font-mono); letter-spacing: .14em; background: rgba(0, 0, 0, .6); color: #eee; padding: 2px 8px; border-radius: 3px; pointer-events: none; z-index: 2; }
+.cv-split { position: absolute; top: -3%; bottom: -3%; width: 2px; margin-left: -1px; background: #fff; cursor: ew-resize; z-index: 2; }
+.cv-split::after { content: "◂ ▸"; position: absolute; top: 50%; left: -18px; width: 38px; text-align: center; background: #fff; color: #111; border-radius: 12px; font-size: 11px; padding: 1px 0; }
+.cv-lbl { position: absolute; top: 8px; font: 400 11px var(--font-sans); background: rgba(0, 0, 0, .6); color: #eee; padding: 2px 8px; border-radius: 3px; pointer-events: none; z-index: 2; }
 .cv-lbl.l { left: 8px; }
 .cv-lbl.r { right: 8px; }
 .cv-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .cv-grid line { stroke: rgba(255, 255, 255, .35); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cv-probe { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 1px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000; pointer-events: none; }
-.cv-tip { position: absolute; background: rgba(10, 10, 10, .92); border: 1px solid #444; border-radius: 4px; padding: 6px 9px; font: 400 11px/1.5 var(--font-mono); color: #ddd; white-space: pre; box-shadow: 0 6px 12px rgba(0, 0, 0, .6); pointer-events: none; z-index: 3; }
+.cv-tip { position: absolute; background: rgba(10, 10, 10, .92); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px; font: 400 11px/1.5 var(--font-mono); color: #ddd; white-space: pre; pointer-events: none; z-index: 3; }
 .cv-tip .dim { color: #9a9a9a; }
 .cv-tip .cr { color: var(--ch-r); }
 .cv-tip .cg { color: var(--ch-g); }
 .cv-tip .cb { color: var(--ch-b); }
-.cv-loading { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); font: 400 11px var(--font-mono); color: #eee; background: rgba(0, 0, 0, .6); padding: 3px 10px; border-radius: 3px; pointer-events: none; z-index: 3; }
+.cv-chip { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); font: 400 11px var(--font-sans); color: #eee; background: rgba(0, 0, 0, .6); padding: 3px 10px; border-radius: 3px; pointer-events: none; z-index: 3; white-space: nowrap; }
+.cv-soft { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; font: 400 11px var(--font-sans); color: #bbb; background: rgba(0, 0, 0, .5); padding: 2px 3px 2px 9px; border-radius: 4px; z-index: 3; }
+.cv-soft button { font: 400 11px var(--font-sans); color: var(--ink); background: rgba(255, 255, 255, .1); border: 0; border-radius: 3px; padding: 2px 8px; cursor: pointer; }
+.cv-soft button:hover { background: rgba(255, 255, 255, .18); }
+.cv-soft button:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
 
-/* Tuning panel, over the stage. */
-.cv-tuning { position: absolute; top: 12px; left: 12px; width: 320px; background: var(--pan); border: 1px solid var(--line); border-radius: 6px; padding: 11px 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, .7); z-index: 4; }
+/* Tuning, inside its section */
 .cv-tuning-rule { margin-bottom: 8px; }
 .cv-tuning-rule .sg { flex-wrap: wrap; }
-.cv-tuning-field { display: grid; grid-template-columns: 1fr 70px; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+.cv-tuning-field { margin-bottom: 8px; }
+.cv-tuning-field .sld { grid-template-columns: 104px 1fr 52px; }
 
-/* Right panel */
-.cv-table { width: 100%; border-collapse: collapse; font: 400 11.5px var(--font-mono); margin-top: 6px; }
+/* Tables */
+.cv-table { width: 100%; border-collapse: collapse; font: 400 11px var(--font-mono); margin-top: 4px; }
 .cv-table th, .cv-table td { text-align: right; padding: 2px 4px; font-weight: 400; white-space: nowrap; }
-.cv-table thead th { color: var(--dim); font-size: 10px; letter-spacing: .08em; }
+.cv-table thead th { color: var(--dim); font: 400 11px var(--font-sans); }
 .cv-table tbody th { text-align: left; }
-.cv-points .cv-pt { text-align: left; }
-.cv-points .num { width: 64px; }
-.cv-trim { color: var(--red); margin-left: 4px; font-size: 10.5px; }
-.cs-note { font-size: 10px; color: var(--dim); margin: 4px 0 0; }
-.cs-scope { display: flex; gap: 14px; letter-spacing: 0; text-transform: none; }
-.cs-scope button { all: unset; cursor: pointer; font: italic 400 15px var(--font-serif); color: var(--deep); border-bottom: 1px solid transparent; }
-.cs-scope button[aria-pressed="true"] { color: var(--hi); border-bottom-color: var(--red); }
-.cs-scope button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-.cs-btns { display: flex; gap: 5px; flex-wrap: wrap; }
-.cs .cta { margin-top: auto; display: block; width: 100%; text-align: center; font: italic 600 16px var(--font-serif); background: var(--red); color: #1a0603; padding: 8px 16px; border: 0; border-radius: 22px; box-shadow: 0 0 18px rgba(255, 74, 42, .5); white-space: nowrap; cursor: pointer; }
+.cv-pt-group + .cv-pt-group { margin-top: 6px; }
+.cv-pt-group h4 { margin: 0 0 2px; font: 400 11px var(--font-sans); color: var(--dim); }
+.cv-pt .sld > label::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: currentColor; }
+.cv-pt.cr .sld > label::before { background: var(--ch-r); }
+.cv-pt.cg .sld > label::before { background: var(--ch-g); }
+.cv-pt.cb .sld > label::before { background: var(--ch-b); }
+.cv-pt .sld > label { color: var(--ink); white-space: nowrap; }
+.cv-pt .note { display: flex; gap: 10px; }
+.cv-trim { color: var(--scope, var(--red)); }

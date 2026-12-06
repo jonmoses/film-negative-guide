@@ -3,36 +3,33 @@ import { api } from "../api";
 import type { Adjust, AdjustOverride, AnalysisView, Frame, Id, Roll, Triple } from "../api";
 import { useStore } from "../store";
 import {
-  Filmstrip, Histogram, KeyValue, Panel, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton, Toolbar, TopBar,
-  type HistogramMode,
+  Filmstrip, Histogram, KeyValue, Menu, Panel, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton, Toolbar, TopBar,
+  ZoomControls, sectionKey, zoomKeys, type HistogramMode, type MenuItem,
 } from "../ui";
+import { labelLine } from "../ui/RollDetails";
+import { useRollDetails } from "./useRollDetails";
 import { formatBytes, formatShutter } from "../lib/format";
 import { latestOnly } from "../lib/latest";
 import { shortcutKey } from "../lib/shortcuts";
+import { percent } from "../lib/zoom";
 import Viewer, { type ViewMode, type Zoom } from "./color/Viewer";
 import { CHANNELS, PointsTable, type Point } from "./color/PointsTable";
 import TuningPanel from "./color/TuningPanel";
+import { levelOf, withLevel } from "./color/levels";
 import "./color/color.css";
 
 type Scope = "roll" | "frame";
-type ZoomKey = "fit" | "0.5" | "1" | "2";
 type SliderKey = "exposure" | "vividness" | "brightness" | "temperature" | "tint";
+type Level = "whites" | "blacks";
 
 const SAVE_MS = 300;
 const TRIM = 0.2;
 
 const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
 
-const ZOOMS: { value: ZoomKey; label: string }[] = [
-  { value: "fit", label: "Fit" },
-  { value: "0.5", label: "50%" },
-  { value: "1", label: "100%" },
-  { value: "2", label: "200%" },
-];
-const MODES: { value: ViewMode; label: string }[] = [
-  { value: "positive", label: "Positive" },
-  { value: "negative", label: "Negative" },
-  { value: "split", label: "Split" },
+const SCOPE_TABS: { value: Scope; label: string }[] = [
+  { value: "frame", label: "This frame" },
+  { value: "roll", label: "Whole roll" },
 ];
 const HIST_MODES: { value: HistogramMode; label: string }[] = [
   { value: "rgb", label: "RGB" },
@@ -40,20 +37,21 @@ const HIST_MODES: { value: HistogramMode; label: string }[] = [
   { value: "g", label: "G" },
   { value: "b", label: "B" },
 ];
-const SLIDERS: { key: SliderKey; label: string; min: number; max: number; step: number; decimals: number }[] = [
-  { key: "exposure", label: "Exposure", min: -3, max: 3, step: 0.05, decimals: 2 },
-  { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, decimals: 1 },
+interface SliderDef { key: SliderKey; label: string; min: number; max: number; step: number; decimals: number }
+const EXPOSURE: SliderDef = { key: "exposure", label: "Exposure", min: -3, max: 3, step: 0.05, decimals: 2 };
+const SLIDERS: SliderDef[] = [
   { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1, decimals: 0 },
   { key: "temperature", label: "Temperature", min: -100, max: 100, step: 1, decimals: 0 },
   { key: "tint", label: "Tint", min: -100, max: 100, step: 1, decimals: 0 },
+  { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, decimals: 1 },
 ];
+const key = (title: string) => sectionKey("color", title);
 
 const isPending = (f: Frame) => f.width === 0;
 const sameAdjust = (a: Adjust, b: Adjust) => JSON.stringify(a) === JSON.stringify(b);
 const isDefault = (a: Adjust) => sameAdjust(a, ZERO);
 const signed = (v: number, decimals: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(decimals)}`;
 const scopeName = (s: Scope) => (s === "roll" ? "Roll" : "Frame");
-const zoomOf = (z: ZoomKey): Zoom => (z === "fit" ? "fit" : (Number(z) as 0.5 | 1 | 2));
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 function formatTaken(iso: string | null | undefined): string {
@@ -95,6 +93,12 @@ function isEditable(target: EventTarget | null): boolean {
 
 const addTriple = (a: Triple, b: Triple): Triple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
+/** Whites and Blacks: each is a view of the three white or black trims moved together. */
+const LEVELS: { key: Level; label: string; field: "white_trim" | "black_trim" }[] = [
+  { key: "whites", label: "Whites", field: "white_trim" },
+  { key: "blacks", label: "Blacks", field: "black_trim" },
+];
+
 /** `roll` with the adjust of `scope` replaced. */
 function withAdjust(roll: Roll, scope: Scope, frameId: Id | null, adjust: Adjust): Roll {
   if (scope === "roll") return { ...roll, adjust };
@@ -106,6 +110,7 @@ interface PendingSave { scope: Scope; rollId: Id; frameId: Id; adjust: Adjust; t
 
 export default function ColorStep() {
   const roll = useStore((s) => s.roll);
+  const details = useRollDetails();
   const selectedFrameId = useStore((s) => s.selectedFrameId);
   const selectedIds = useStore((s) => s.selectedIds);
   const selectFrame = useStore((s) => s.selectFrame);
@@ -122,8 +127,12 @@ export default function ColorStep() {
   const cursor = useStore((s) => s.cursor);
   const pushHistory = useStore((s) => s.pushHistory);
 
-  const [mode, setMode] = useState<Scope>("roll");
-  const [zoom, setZoom] = useState<ZoomKey>("fit");
+  // Each visit to the Color screen starts on This frame.
+  const [mode, setMode] = useState<Scope>("frame");
+  const [zoom, setZoom] = useState<Zoom>("fit");
+  const [fit, setFit] = useState<number | null>(null);
+  // Full quality: off each time the Color screen opens, kept while moving between frames.
+  const [full, setFull] = useState(false);
   const [view, setView] = useState<ViewMode>("positive");
   const [holdNegative, setHoldNegative] = useState(false);
   const [clipping, setClipping] = useState(false);
@@ -235,13 +244,40 @@ export default function ColorStep() {
     commit(scope, frameId, label, signed(v, decimals), { ...a, [key]: v });
   };
 
-  const pointCommit = (channel: number, point: Point, value: number, shown: number) => {
-    const a = storedAdjust(scope);
-    if (!a || !frameId) return;
+  /** The adjust with one point moved: the trim moves by `value - shown`, clamped to ±0.2. */
+  const withPoint = (base: Adjust, channel: number, point: Point, value: number, shown: number): Adjust => {
     const field = point === "black" ? "black_trim" : "white_trim";
-    const trim = [...a[field]] as Triple;
+    const trim = [...base[field]] as Triple;
     trim[channel] = Number(Math.min(TRIM, Math.max(-TRIM, trim[channel] + value - shown)).toFixed(3));
-    commit(scope, frameId, `${CHANNELS[channel]} ${point} pt`, signed(trim[channel], 3), { ...a, [field]: trim });
+    return { ...base, [field]: trim };
+  };
+  /** The adjust a point drag started from (before any live preview of it). */
+  const pointBase = (): Adjust | null => {
+    const lb = liveBefore.current;
+    if (lb && lb.scope === scope && lb.frameId === frameId) return lb.adjust;
+    return storedAdjust(scope);
+  };
+  const pointChange = (channel: number, point: Point, value: number, shown: number) => {
+    const a = pointBase();
+    if (a) preview(scope, withPoint(a, channel, point, value, shown));
+  };
+  const pointCommit = (channel: number, point: Point, value: number, shown: number) => {
+    const a = pointBase();
+    if (!a || !frameId) return;
+    const next = withPoint(a, channel, point, value, shown);
+    const field = point === "black" ? "black_trim" : "white_trim";
+    commit(scope, frameId, `${CHANNELS[channel]} ${point} pt`, signed(next[field][channel], 3), next);
+  };
+
+  const levelChange = (field: "white_trim" | "black_trim", v: number) => {
+    const a = pointBase();
+    if (a) preview(scope, { ...a, [field]: withLevel(a[field], v) });
+  };
+  const levelCommit = (field: "white_trim" | "black_trim", label: string, v: number) => {
+    const a = pointBase();
+    if (!a || !frameId) return;
+    const next = { ...a, [field]: withLevel(a[field], v) };
+    commit(scope, frameId, label, signed(levelOf(next[field]), 0), next);
   };
 
   const autoPoints = () => {
@@ -256,14 +292,14 @@ export default function ColorStep() {
   };
 
   const copy = () => {
-    const a = storedAdjust("frame");
+    const a = storedAdjust(scope);
     if (a) setClipboard({ ...a, black_trim: [...a.black_trim] as Triple, white_trim: [...a.white_trim] as Triple });
   };
 
   const paste = () => {
     const c = useStore.getState().clipboard;
     if (!c || !frameId) return;
-    commit("frame", frameId, "Paste", "", { ...c });
+    commit(scope, frameId, "Paste", "", { ...c });
   };
 
   const others = frameId ? selectedIds.filter((id) => id !== frameId && frames.some((f) => f.id === id)) : [];
@@ -350,14 +386,18 @@ export default function ColorStep() {
   }, [roll?.id, frameId, ready, overrideKey, JSON.stringify(roll?.adjust ?? null), JSON.stringify(frame?.adjust ?? null), JSON.stringify(settings?.tuning ?? null), refresh]);
 
   // Keys.
+  const zoomRef = useRef({ zoom, fit });
+  zoomRef.current = { zoom, fit };
   const keys: Record<string, () => void> = {
     ArrowLeft: () => step(-1),
     ArrowRight: () => step(1),
     "\\": () => setHoldNegative(true),
-    z: () => setZoom((z) => (z === "fit" ? "1" : "fit")),
+    ...zoomKeys(() => zoomRef.current, setZoom),
+    q: () => setFull((v) => !v),
     j: () => setClipping((v) => !v),
     g: () => setGrid((v) => !v),
     i: () => setReadout((v) => !v),
+    n: () => setView((v) => (v === "negative" ? "positive" : "negative")),
     "mod+z": () => void undo(),
     "shift+mod+z": () => void redo(),
     "mod+c": copy,
@@ -412,81 +452,69 @@ export default function ColorStep() {
   const status = frame ? statusOf(frame) : null;
   const g = frame?.geometry;
   const tuning = settings?.tuning;
-  const zoomLabel = ZOOMS.find((z) => z.value === zoom)!.label;
+  const zoomLabel = zoom === "fit" ? `Fit${fit === null ? "" : ` · ${percent(fit)}`}` : percent(zoom);
+
+  const renderSlider = (s: SliderDef) => (
+    <Slider
+      key={`${scope}-${frameId}-${s.key}`}
+      label={s.label}
+      value={values[s.key]}
+      min={s.min}
+      max={s.max}
+      step={s.step}
+      decimals={s.decimals}
+      neutral={0}
+      signed={s.key === "exposure"}
+      note={`${signed(rollAdjust[s.key], s.decimals)} roll  ${signed(frameAdjust[s.key], s.decimals)} frame`}
+      onChange={(v) => sliderChange(s.key, v)}
+      onCommit={(v) => sliderCommit(s.key, s.label, s.decimals, v)}
+    />
+  );
+
+  const more: MenuItem[] = [
+    { kind: "toggle", label: "Clipping overlay", hint: "J", checked: clipping, onSelect: () => setClipping((v) => !v) },
+    { kind: "toggle", label: "Grid", hint: "G", checked: grid, onSelect: () => setGrid((v) => !v) },
+    { kind: "toggle", label: "Pixel readout", hint: "I", checked: readout, onSelect: () => setReadout((v) => !v) },
+    { kind: "toggle", label: "Show negative", hint: "N", checked: view === "negative", onSelect: () => setView((v) => (v === "negative" ? "positive" : "negative")) },
+    { kind: "separator" },
+    { label: "Copy settings", hint: "⌘C", onSelect: copy, disabled: !frame },
+    { label: "Paste settings", hint: "⌘V", onSelect: paste, disabled: !frame || !clipboard },
+    { label: "Sync to selected frames", onSelect: () => void syncToSelected(), disabled: others.length === 0 },
+    { kind: "separator" },
+    { label: "Auto points", onSelect: autoPoints, disabled: !frame },
+    { label: scope === "roll" ? "Reset roll" : "Reset frame", onSelect: reset, disabled: !frame },
+    ...details.items,
+  ];
 
   return (
-    <div className="cs">
+    <div className="cs" data-scope={scope}>
       <TopBar
         title={roll.name}
-        sub={`${roll.film_stock ? `${roll.film_stock} · ` : ""}Frame ${index + 1} of ${frames.length}`}
+        sub={labelLine(roll, `Frame ${index + 1} of ${frames.length}`)}
         step="color"
         onStep={leaving}
         right={
-          <button type="button" className="pill" onClick={() => leaving("library")}>
+          <button type="button" className="tool quiet" onClick={() => leaving("library")}>
             Library
           </button>
         }
       />
       <Toolbar label="Color tools">
-        <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
-        <Segmented label="View" options={MODES} value={view} onChange={setView} />
-        <ToggleButton pressed={clipping} onChange={setClipping} hint="J">Clipping</ToggleButton>
-        <ToggleButton pressed={grid} onChange={setGrid} hint="G">Grid</ToggleButton>
-        <ToggleButton pressed={readout} onChange={setReadout} hint="I">Readout</ToggleButton>
+        <ZoomControls zoom={zoom} fit={fit ?? 1} onChange={setZoom} disabled={fit === null || !ready} />
+        <ToggleButton pressed={full} onChange={setFull} hint="Q">Full quality</ToggleButton>
+        <ToggleButton pressed={view === "split"} onChange={(on) => setView(on ? "split" : "positive")}>Before / After</ToggleButton>
         <span className="spacer" />
         <span className="mono dim cs-file">{frame?.file_name ?? ""}</span>
         <span className="spacer" />
-        <ToolButton onClick={() => void undo()} disabled={cursor === 0}>
+        <ToolButton className="quiet" onClick={() => void undo()} disabled={cursor === 0}>
           <span aria-hidden="true">↶ </span>Undo
         </ToolButton>
-        <ToolButton onClick={() => void redo()} disabled={cursor >= history.length}>
+        <ToolButton className="quiet" onClick={() => void redo()} disabled={cursor >= history.length}>
           <span aria-hidden="true">↷ </span>Redo
         </ToolButton>
-        <ToolButton hint="⌘C" onClick={copy} disabled={!frame}>Copy</ToolButton>
-        <ToolButton hint="⌘V" onClick={paste} disabled={!frame || !clipboard}>Paste</ToolButton>
-        <ToolButton onClick={reset} disabled={!frame}>{scope === "roll" ? "Reset roll" : "Reset frame"}</ToolButton>
+        <Menu items={more} />
       </Toolbar>
       <div className="cs-body">
-        <Panel side="left">
-          <Section title="Scan">
-            <KeyValue
-              rows={[
-                ["Camera", frame?.meta?.camera || "—"],
-                ["Lens", frame?.meta?.lens || "—"],
-                ["Exposure", frame ? exposureOf(frame) : "—"],
-                ["Scanned", formatTaken(frame?.meta?.taken_at)],
-                ["Sensor", frame && ready ? `${frame.width} × ${frame.height}` : "—"],
-                ["Frame", size ? `${size[0]} × ${size[1]}` : "—"],
-                ["File", frame ? fileOf(frame) : "—"],
-              ]}
-            />
-          </Section>
-          <Section title="Frame edges" aside={status ? <span className={status.className}>{status.label.toLowerCase()}</span> : undefined}>
-            <KeyValue
-              rows={[
-                ["Status", status?.label ?? "—"],
-                ["Confidence", g && ready ? g.confidence.toFixed(2) : "—"],
-                ["Rotation", g && ready ? `${g.rotation}°` : "—"],
-                ["Inset", g && ready ? `${(g.inset * 100).toFixed(1)}%` : "—"],
-                ["Straighten", g && ready ? `${signed(g.straighten, 1)}°` : "—"],
-              ]}
-            />
-          </Section>
-          <div className="grow cs-history">
-            <Section title="History" aside={String(history.length)}>
-              <ul className="hl" aria-label="History">
-                {history.map((h, i) => (
-                  <li key={i} className={i === cursor - 1 ? "on" : i >= cursor ? "undone" : undefined}>
-                    <button type="button" aria-current={i === cursor - 1 ? "true" : undefined} onClick={() => void travel(i + 1)}>
-                      <span>{h.label}</span>
-                      <span className="mono">{h.detail}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          </div>
-        </Panel>
         <div className="cs-center">
           {frame && ready ? (
             <Viewer
@@ -494,7 +522,11 @@ export default function ColorStep() {
               frameId={frame.id}
               override={override}
               version={JSON.stringify([roll.adjust, frame.adjust, settings?.tuning ?? null, refresh])}
-              zoom={zoomOf(zoom)}
+              zoom={zoom}
+              onZoom={setZoom}
+              onFit={setFit}
+              full={full}
+              onLoadFull={() => setFull(true)}
               mode={holdNegative ? "negative" : view}
               clipping={clipping}
               grid={grid}
@@ -507,46 +539,114 @@ export default function ColorStep() {
               <p className="cs-empty">{frame ? "This scan is not processed yet." : "No frames."}</p>
             </div>
           )}
-          {tuningOpen && <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />}
         </div>
         <Panel side="right">
-          <Section title="Histogram" aside={<Segmented label="Histogram channels" options={HIST_MODES} value={histMode} onChange={setHistMode} />}>
+          {roll.kind === "roll" && (
+            <>
+              <div className="cs-scope" role="tablist" aria-label="Adjust">
+                {SCOPE_TABS.map((t) => (
+                  <button
+                    key={t.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === t.value}
+                    tabIndex={scope === t.value ? 0 : -1}
+                    onClick={() => setMode(t.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const next = scope === "roll" ? "frame" : "roll";
+                      setMode(next);
+                      const tabs = e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=tab]");
+                      tabs?.[next === "frame" ? 0 : 1]?.focus();
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {scope === "roll" && (
+                <p className="cs-banner">{`Changes apply to all ${frames.length} ${frames.length === 1 ? "frame" : "frames"}`}</p>
+              )}
+            </>
+          )}
+          <section className="cs-hist">
             <Histogram view={analysis} mode={histMode} />
-            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onCommit={pointCommit} />
-            <p className="cs-note mono">Points are typeable. Red = your trim on top of auto.</p>
-          </Section>
-          <Section
-            title={
-              <span className="cs-scope" role="group" aria-label="Scope">
-                {roll.kind === "roll" && (
-                  <button type="button" aria-pressed={scope === "roll"} onClick={() => setMode("roll")}>Whole roll</button>
-                )}
-                <button type="button" aria-pressed={scope === "frame"} onClick={() => setMode("frame")}>This frame</button>
-              </span>
-            }
-            aside="roll + frame"
-          >
-            {SLIDERS.map((s) => (
+            <div className="cs-hist-modes">
+              <Segmented label="Histogram channels" options={HIST_MODES} value={histMode} onChange={setHistMode} />
+            </div>
+          </section>
+          <Section title="Adjust">
+            {renderSlider(EXPOSURE)}
+            {LEVELS.map((l) => (
               <Slider
-                key={`${scope}-${frameId}-${s.key}`}
-                label={s.label}
-                value={values[s.key]}
-                min={s.min}
-                max={s.max}
-                step={s.step}
-                decimals={s.decimals}
+                key={`${scope}-${frameId}-${l.key}`}
+                label={l.label}
+                value={levelOf(values[l.field])}
+                min={-100}
+                max={100}
+                step={1}
                 neutral={0}
-                note={`${signed(rollAdjust[s.key], s.decimals)} roll  ${signed(frameAdjust[s.key], s.decimals)} frame`}
-                onChange={(v) => sliderChange(s.key, v)}
-                onCommit={(v) => sliderCommit(s.key, s.label, s.decimals, v)}
+                signed
+                note={`${signed(levelOf(rollAdjust[l.field]), 0)} roll  ${signed(levelOf(frameAdjust[l.field]), 0)} frame`}
+                onChange={(v) => levelChange(l.field, v)}
+                onCommit={(v) => levelCommit(l.field, l.label, v)}
               />
             ))}
+            <hr className="cs-sep" />
+            {SLIDERS.map(renderSlider)}
           </Section>
-          <div className="cs-btns">
-            <ToolButton onClick={autoPoints} disabled={!frame}>Auto points</ToolButton>
-            <ToolButton onClick={() => void syncToSelected()} disabled={others.length === 0}>Sync to selected</ToolButton>
-          </div>
-          <button type="button" className="cta" onClick={() => leaving("export")}>Next: Export</button>
+          <Section title="Black and white points" collapsible defaultOpen={false} storageKey={key("Black and white points")}>
+            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onChange={pointChange} onCommit={pointCommit} />
+            <p className="cs-note">{`Drag a point; double-click returns it to auto. ${scope === "roll" ? "Amber" : "Red"} is your trim on top of auto.`}</p>
+          </Section>
+          <Section
+            title="Scan details"
+            aside={status ? <span className={status.className}>{status.label}</span> : undefined}
+            collapsible
+            defaultOpen={false}
+            storageKey={key("Scan details")}
+          >
+            <KeyValue
+              rows={[
+                ["Camera", frame?.meta?.camera || "—"],
+                ["Lens", frame?.meta?.lens || "—"],
+                ["Exposure", frame ? exposureOf(frame) : "—"],
+                ["Scanned", formatTaken(frame?.meta?.taken_at)],
+                ["Sensor", frame && ready ? `${frame.width} × ${frame.height}` : "—"],
+                ["Frame", size ? `${size[0]} × ${size[1]}` : "—"],
+                ["File", frame ? fileOf(frame) : "—"],
+                ["Edges", status?.label ?? "—"],
+                ["Confidence", g && ready ? g.confidence.toFixed(2) : "—"],
+                ["Rotation", g && ready ? `${g.rotation}°` : "—"],
+                ["Inset", g && ready ? `${(g.inset * 100).toFixed(1)}%` : "—"],
+                ["Straighten", g && ready ? `${signed(g.straighten, 1)}°` : "—"],
+              ]}
+            />
+          </Section>
+          <Section
+            title="History"
+            aside={history.length === 1 ? "1 step" : `${history.length} steps`}
+            collapsible
+            defaultOpen={false}
+            storageKey={key("History")}
+          >
+            <ul className="hl" aria-label="History">
+              {history.map((h, i) => (
+                <li key={i} className={i === cursor - 1 ? "on" : i >= cursor ? "undone" : undefined}>
+                  <button type="button" aria-current={i === cursor - 1 ? "true" : undefined} onClick={() => void travel(i + 1)}>
+                    <span>{h.label}</span>
+                    <span className="mono">{h.detail}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Section>
+          <Section title="Tuning" aside="⌘⇧T" collapsible open={tuningOpen} onOpenChange={toggleTuning}>
+            <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />
+          </Section>
+          <button type="button" className="tool pan-end" onClick={() => leaving("export")}>Next: Export</button>
         </Panel>
       </div>
       <Filmstrip
@@ -568,9 +668,11 @@ export default function ColorStep() {
           `Clip rule: ${tuning?.clip_rule ?? "—"}`,
           `Edge percentile ${tuning ? tuning.edge_percentile.toFixed(2) : "—"}`,
           `Render ${renderMs ?? "—"} ms`,
+          full ? "Preview: full quality" : "Preview: fast",
         ]}
-        right={["← → frame", "\\ before/after", "Z zoom", "⇧ drag = fine", "double-click = reset"]}
+        right={["← → frame", "\\ before/after", "Z zoom", "Q full quality", "⇧ drag = fine", "double-click = reset"]}
       />
+      {details.dialog}
     </div>
   );
 }

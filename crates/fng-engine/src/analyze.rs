@@ -3,6 +3,8 @@
 use crate::{Adjust, ClipRule, Image16, Tuning};
 
 const BINS: usize = 1024;
+/// Share of the frame's width and height skipped along each edge when measuring tones.
+pub const ANALYSIS_MARGIN: f64 = 0.10;
 
 /// hist: 1024 bins of inverted values `x = 1 - v / 65535` per channel.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,13 +20,31 @@ pub struct Levels {
     pub white: [f32; 3],
 }
 
+/// Analysis of the whole image.
 pub fn analyze(frame: &Image16, edge_percentile: f32) -> Analysis {
+    analyze_margin(frame, edge_percentile, 0.0)
+}
+
+/// Analysis of a frame as the app does it: only the inner part is measured, because a
+/// line of film border or rebate along an edge is darker or brighter than the picture
+/// and would set the points.
+pub fn analyze_inner(frame: &Image16, edge_percentile: f32) -> Analysis {
+    analyze_margin(frame, edge_percentile, ANALYSIS_MARGIN)
+}
+
+fn analyze_margin(frame: &Image16, edge_percentile: f32, margin: f64) -> Analysis {
     let mut hist = [vec![0u32; BINS], vec![0u32; BINS], vec![0u32; BINS]];
-    for p in frame.data.chunks_exact(3) {
-        for c in 0..3 {
-            let x = 1.0 - p[c] as f64 / 65535.0;
-            let bin = ((x * BINS as f64).floor() as usize).min(BINS - 1);
-            hist[c][bin] += 1;
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mx = (w as f64 * margin).floor() as usize;
+    let my = (h as f64 * margin).floor() as usize;
+    for y in my..h - my {
+        let row = &frame.data[(y * w + mx) * 3..(y * w + w - mx) * 3];
+        for p in row.chunks_exact(3) {
+            for c in 0..3 {
+                let x = 1.0 - p[c] as f64 / 65535.0;
+                let bin = ((x * BINS as f64).floor() as usize).min(BINS - 1);
+                hist[c][bin] += 1;
+            }
         }
     }
     let mut a = Analysis { hist, lo: [0.0; 3], hi: [0.0; 3] };
@@ -86,6 +106,10 @@ pub fn levels(analysis: &Analysis, adjust: &Adjust, tuning: &Tuning) -> Levels {
             }
             ClipRule::PixelShare => (hi - v * w, lo + v * w),
         };
+        // Neutral automatic profile: leave room past both histogram edges, so the
+        // brightest and darkest tones keep detail until Whites or Blacks pull them in.
+        wh += tuning.white_room * w;
+        bl -= tuning.black_room * w;
         if wh - bl < 0.02 {
             let m = (wh + bl) / 2.0;
             bl = m - 0.01;
@@ -171,7 +195,7 @@ pub(crate) mod tests {
     }
 
     fn tuning(rule: ClipRule) -> Tuning {
-        Tuning { clip_rule: rule, edge_percentile: 0.1 }
+        Tuning { clip_rule: rule, edge_percentile: 0.1, white_room: 0.0, black_room: 0.0 }
     }
 
     #[test]
@@ -320,5 +344,34 @@ pub(crate) mod tests {
         for c in 0..3 {
             assert!(h1[c] > h0[c] + 1.0, "{c}: {} vs {}", h1[c], h0[c]);
         }
+    }
+
+    #[test]
+    fn analyze_levels_default_leaves_room() {
+        let a = Analysis { hist: [vec![], vec![], vec![]], lo: [0.2; 3], hi: [0.7; 3] };
+        let l = levels(&a, &Adjust::default(), &Tuning::default());
+        for c in 0..3 {
+            assert!((l.black[c] - 0.18).abs() < 1e-6, "{:?}", l.black);
+            assert!((l.white[c] - 0.74).abs() < 1e-6, "{:?}", l.white);
+        }
+    }
+
+    /// A strip of film border along the frame's edges must not set the points.
+    #[test]
+    fn analyze_ignores_frame_edges() {
+        let (w, h) = (100u32, 80u32);
+        let mut data = Vec::with_capacity((w * h * 3) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let border = x < 4 || y < 4 || x >= w - 4 || y >= h - 4;
+                // Border: clear film base, brighter in the scan than any part of the picture.
+                let v: u16 = if border { 60000 } else { 20000 + ((x * 200) as u16) };
+                data.extend_from_slice(&[v, v, v]);
+            }
+        }
+        let a = analyze_inner(&Image16 { width: w, height: h, data }, 0.1);
+        // Inverted values of the picture span 1 - 39800/65535 .. 1 - 22000/65535 inside the margin.
+        assert!(a.lo[0] > 0.38, "lo {:?} was set by the border", a.lo);
+        assert!(a.hi[0] < 0.67, "hi {:?}", a.hi);
     }
 }

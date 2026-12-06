@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>FNG cleanup mockups, take 2</title>
+<style>
+@font-face{font-family:Fraunces;font-weight:500;src:url(fonts/fraunces-latin-500-normal.woff2)}
+@font-face{font-family:Fraunces;font-weight:600;src:url(fonts/fraunces-latin-600-normal.woff2)}
+@font-face{font-family:Fraunces;font-weight:500;font-style:italic;src:url(fonts/fraunces-latin-500-italic.woff2)}
+@font-face{font-family:Plex;font-weight:400;src:url(fonts/ibm-plex-sans-latin-400-normal.woff2)}
+@font-face{font-family:Plex;font-weight:500;src:url(fonts/ibm-plex-sans-latin-500-normal.woff2)}
+@font-face{font-family:Plex;font-weight:600;src:url(fonts/ibm-plex-sans-latin-600-normal.woff2)}
+@font-face{font-family:PlexMono;font-weight:400;src:url(fonts/ibm-plex-mono-latin-400-normal.woff2)}
+@font-face{font-family:PlexMono;font-weight:500;src:url(fonts/ibm-plex-mono-latin-500-normal.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#16110f;color:#eadfd6;font:15px/1.5 Plex,sans-serif;padding:30px}
+h1{font:600 26px Fraunces,serif;margin:0 0 6px}
+h2{font:600 20px Fraunces,serif;margin:44px 0 4px}
+p.note,ul.note{margin:0 0 14px;max-width:72em;color:#b9a79b}ul.note{padding-left:1.2em}
+b{color:#eadfd6}
+
+.app{width:1240px;height:760px;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.6);font:13px/1.35 Plex,sans-serif;background:var(--bg);color:var(--ink);position:relative}
+.bar{height:48px;flex:none;display:flex;align-items:center;gap:14px;padding:0 14px 0 80px;position:relative;z-index:1}
+.lights{position:absolute;left:15px;top:18px;display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.roll{font:600 19px/1 Fraunces,serif}
+.sub{color:var(--dim);font-size:12.5px}
+.steps{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:26px}
+.steps span{color:var(--dim);font-weight:500;font-size:14px;padding:14px 0 12px;border-bottom:2px solid transparent}
+.steps span.on{color:var(--ink);border-color:var(--red)}
+.sp{flex:1}
+.btn{padding:5px 11px;border-radius:6px;color:var(--ink);font-size:12.5px;white-space:nowrap;background:var(--raise)}
+.btn.ghost{background:none;color:var(--dim)}
+.tools{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;position:relative;z-index:1}
+.seg{display:flex;background:var(--well);border-radius:6px;padding:2px}.seg span{padding:3px 11px;border-radius:4px;color:var(--dim);font-size:12.5px}.seg span.on{background:var(--raise);color:var(--ink)}
+.body{flex:1;min-height:0;display:flex;position:relative;z-index:1}
+.stage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;background:var(--stage)}
+.print{background:var(--mat);padding:var(--matpad);box-shadow:0 14px 40px rgba(0,0,0,.6)}
+.print img{display:block;height:440px}
+.side{width:300px;flex:none;background:var(--pan);color:var(--pink);display:flex;flex-direction:column}
+.sec{padding:14px 16px;border-bottom:1px solid var(--pline)}
+.sec h4{margin:0;font:600 15px Fraunces,serif;color:var(--pink)}
+.sec.closed{display:flex;justify-content:space-between;align-items:center;padding:11px 16px;color:var(--pdim)}
+.sec.closed h4{font-weight:500;color:var(--pdim)}
+.hist{height:86px;background:var(--hwell);border-radius:4px;position:relative;overflow:hidden}
+.hist svg{position:absolute;inset:0;width:100%;height:100%}
+.row{display:grid;grid-template-columns:92px 1fr 48px;align-items:center;gap:10px;height:30px}
+.row .tr{height:2px;background:var(--track);position:relative}
+.row .tr:before{content:"";position:absolute;left:50%;top:-3px;width:1px;height:8px;background:var(--track)}
+.row .tr i{position:absolute;top:-6px;width:14px;height:14px;border-radius:50%;background:var(--knob);border:2px solid var(--knobring)}
+.row .tr u{position:absolute;top:0;height:2px;background:var(--red)}
+.row .v{text-align:right;font:500 12.5px PlexMono,monospace;color:var(--val)}
+.status{height:26px;flex:none;display:flex;gap:18px;align-items:center;padding:0 14px;font:400 11.5px PlexMono,monospace;color:var(--dim);position:relative;z-index:1}
+.menu{position:absolute;background:var(--menu);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 14px 34px rgba(0,0,0,.6);padding:5px;width:226px;font-size:12.5px;z-index:5;right:314px;top:92px}
+.menu div{display:flex;justify-content:space-between;padding:5px 10px;border-radius:5px}.menu div span{color:var(--dim);font-family:PlexMono,monospace;font-size:11.5px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.menu div.hi{background:var(--red);color:#fff}.menu div.hi span{color:#fff}
+
+/* filmstrip drawn as film */
+.film{height:92px;flex:none;background:#0b0807;display:flex;align-items:center;padding:0 14px;position:relative;z-index:1}
+.film .st{display:flex;background:#2a1a12;padding:0 4px;height:76px;align-items:center;position:relative}
+.film .st:before,.film .st:after{content:"";position:absolute;left:0;right:0;height:5px;background:repeating-linear-gradient(90deg,#0b0807 0 7px,transparent 7px 15px);opacity:.9}
+.film .st:before{top:3px}.film .st:after{bottom:3px}
+.film .fr{position:relative;margin:0 4px}
+.film .fr img{display:block;height:50px;width:74px;object-fit:cover;opacity:.55}
+.film .fr.on img{opacity:1;outline:2px solid var(--red);outline-offset:1px}
+.film .fr em{position:absolute;left:1px;top:-12px;font:500 8.5px PlexMono,monospace;color:#d99a3c;font-style:normal}
+/* plain strip */
+.strip{height:84px;flex:none;display:flex;gap:7px;padding:0 14px;align-items:center;background:var(--bar2);position:relative;z-index:1}
+.strip .fr{position:relative}.strip img{display:block;height:58px;width:84px;object-fit:cover;opacity:.6}
+.strip .fr.on img{opacity:1}
+.strip em{position:absolute;right:3px;bottom:2px;font:500 10px PlexMono,monospace;color:#fff;font-style:normal;text-shadow:0 1px 2px #000}
+
+/* A: Safelight, refined */
+.A{--bg:#120c0a;--stage:#232323;--pan:#17100d;--pink:#f0e4db;--pdim:#a58f82;--pline:#2a1b15;--well:#0a0605;--hwell:#0a0605;--raise:#33211a;--line:#3a241b;--ink:#f0e4db;--dim:#a58f82;--red:#ff4a2a;--mat:#f3ebdd;--matpad:10px;--track:#4a3026;--knob:#17100d;--knobring:#ff4a2a;--val:#f0e4db;--menu:#1f1511}
+.A:before{content:"";position:absolute;left:-120px;top:-160px;width:620px;height:420px;background:radial-gradient(closest-side,rgba(255,60,30,.30),transparent);pointer-events:none}
+.A .side{border-left:1px solid var(--pline)}
+
+/* B: Contact sheet */
+.B{--bg:#1a1614;--stage:#262626;--pan:#efe6d6;--pink:#231a15;--pdim:#7a6a5c;--pline:#d9cdb9;--well:#0f0c0b;--hwell:#231a15;--raise:#3a302a;--line:#3a302a;--ink:#f0e7dc;--dim:#a39384;--red:#d8351c;--mat:#efe6d6;--matpad:12px;--track:#bfb19b;--knob:#efe6d6;--knobring:#231a15;--val:#231a15;--menu:#262019;--bar2:#efe6d6}
+.B .side .seg{background:#ded2bd}.B .side .seg span{color:#7a6a5c}.B .side .seg span.on{background:#231a15;color:#efe6d6}
+.B .strip{border-top:1px solid #d9cdb9}
+.B .strip .fr.on:after{content:"";position:absolute;inset:-6px -7px;border:2.5px solid var(--red);border-radius:48% 52% 50% 50%/55% 48% 52% 45%;transform:rotate(-2deg)}
+.B .strip img{opacity:.85}
+.B .status{background:#efe6d6;color:#7a6a5c;border-top:1px solid #d9cdb9}
+.B .steps span.on{border-color:var(--red)}
+
+/* C: Darkroom timer */
+.C{--bg:#0d0d0d;--stage:#222;--pan:#111;--pink:#ddd5cc;--pdim:#8b8178;--pline:#242424;--well:#000;--hwell:#000;--raise:#262626;--line:#2c2c2c;--ink:#e9e1d8;--dim:#8b8178;--red:#ff3b1f;--mat:#0d0d0d;--matpad:0px;--track:#333;--knob:#ddd5cc;--knobring:#ddd5cc;--val:#ff5a3a;--menu:#1a1a1a}
+.C .side{border-left:1px solid var(--pline)}
+.C .row .v{background:#000;border-radius:3px;padding:3px 6px;text-shadow:0 0 8px rgba(255,70,40,.7);font-size:13px}
+.C .steps{gap:0;background:#000;border-radius:6px;padding:3px}
+.C .steps span{padding:4px 18px;border:0;border-radius:4px;font-size:13px}
+.C .steps span.on{background:var(--red);color:#120503;font-weight:600}
+.C .roll{font:600 15px Plex,sans-serif;letter-spacing:.01em}
+.C .sec h4{font:600 12.5px Plex,sans-serif}
+.C .bar{border-bottom:1px solid var(--line)}
+.C .status{border-top:1px solid var(--line);color:#d99a3c}
+</style></head><body>
+<h1>Cleanup, take 2: keep the darkroom, tidy the execution</h1>
+<p class="note">What stays from Lights On: the warm darkroom black, safelight red, the serif for names, prints on paper. What goes: the italic serif on every label and button, spaced-out capital letters, pill buttons with glows, boxes around everything, and a third of the controls (into a <b>More</b> menu and closed sections). Controls are set in plain IBM Plex Sans at one readable size; numbers in Plex Mono.</p>
+<ul class="note">
+<li><b>Stays visible:</b> zoom, Before/After, Undo/Redo, histogram, Exposure, Brightness, Temperature, Tint, Vividness, Roll/Frame, filmstrip.</li>
+<li><b>In More:</b> Clipping overlay, Grid, Pixel readout, Show negative, 200% zoom, Copy/Paste settings, Sync to selected, Auto points, Reset.</li>
+<li><b>Closed sections:</b> Black and white points, Scan details, History.</li></ul>
+<div id="out"></div>
+<h2>On the other screens</h2>
+<ul class="note">
+<li><b>Frame:</b> visible: zoom, Show result, rotate, flip, Inset, Straighten, Confirm. In More: Loupe, Thirds, Re-detect, Re-detect all, Apply to all frames. Closed: typed corner coordinates.</li>
+<li><b>Export:</b> visible: preset, destination, file list, Export. In More: naming pattern, save and delete presets.</li>
+<li><b>Library and Import:</b> keep the paper mats and the progress ring; same type rules.</li>
+<li><b>White light switch:</b> removed (it does nothing today; the stage is always neutral gray).</li></ul>
+<script>
+const hist='<div class="hist"><svg viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M0 40 L5 34 15 22 28 12 40 18 55 26 70 14 82 22 92 34 100 40Z" fill="#e0453a" opacity=".6"/><path d="M0 40 L8 30 20 18 34 14 48 24 60 20 74 10 86 26 100 40Z" fill="#4fae5a" opacity=".6"/><path d="M0 40 L10 26 24 16 38 22 52 30 66 22 80 16 90 30 100 40Z" fill="#4c8fd6" opacity=".6"/></svg></div>';
+const rows=[["Exposure","+0.35",58,50,8],["Brightness","0",50,0,0],["Temperature","−12",40,40,10],["Tint","0",50,0,0],["Vividness","1.5",57,50,7]]
+ .map(r=>`<div class="row"><span>${r[0]}</span><div class="tr">${r[4]?`<u style="left:${r[3]}%;width:${r[4]}%"></u>`:""}<i style="left:calc(${r[2]}% - 7px)"></i></div><span class="v">${r[1]}</span></div>`).join("");
+const frames=[2,3,4,1,5,6,2,3,4,5];
+const film=`<div class="film"><div class="st">${frames.map((n,i)=>`<div class="fr${i==3?" on":""}"><em>${i+1}${i%2?"A":""}</em><img src="img/r${n}.jpg"></div>`).join("")}</div></div>`;
+const strip=`<div class="strip">${frames.map((n,i)=>`<div class="fr${i==3?" on":""}"><img src="img/r${n}.jpg"><em>${String(i+1).padStart(2,"0")}</em></div>`).join("")}</div>`;
+const menu='<div class="menu"><div class="hi">Clipping overlay<span>J</span></div><div>Grid<span>G</span></div><div>Pixel readout<span>I</span></div><div>Show negative<span>N</span></div><div>Zoom to 200%<span></span></div><hr><div>Copy settings<span>⌘C</span></div><div>Paste settings<span>⌘V</span></div><div>Sync to selected frames<span></span></div><hr><div>Auto points<span></span></div><div>Reset frame<span></span></div></div>';
+const opts=[
+ ["A","Safelight, refined","The current look with the noise taken out. One soft red glow in the corner instead of glows on everything; red marks only the current step, the selected frame and slider positions. The filmstrip is drawn as a strip of film with amber edge numbers. Serif only on the roll's name and section titles, upright.",film,true],
+ ["B","Contact sheet","The picture sits in a dark room; the tools sit on darkroom paper. Dark ink on cream is the most readable of the three. The selected frame is ringed in red grease pencil, the way you mark a contact sheet.",strip,false],
+ ["C","Darkroom timer","Black equipment with red readouts, like an enlarger timer: values glow red, the current step is a lit red key, status line in amber. No paper and almost no serif; the character comes from the instrument feel.",strip,false]];
+document.getElementById("out").innerHTML=opts.map(([k,name,desc,bottom,showMenu])=>`
+<h2>${k} · ${name}</h2><p class="note">${desc}</p>
+<div class="app ${k}">
+ <div class="bar"><div class="lights"><i></i><i></i><i></i></div><span class="roll">Slab</span><span class="sub">Lomography Color 92 · Frame 4 of 11</span>
+  <div class="steps"><span>Frame</span><span class="on">Color</span><span>Export</span></div><span class="sp"></span><span class="btn ghost">Library</span></div>
+ <div class="tools"><div class="seg"><span class="on">Fit</span><span>100%</span></div><span class="btn">Before / After</span><span class="sp"></span><span class="btn ghost">↶ Undo</span><span class="btn ghost">↷ Redo</span><span class="btn">More ⋯</span><span style="width:300px"></span></div>
+ ${showMenu?menu:""}
+ <div class="body"><div class="stage"><div class="print"><img src="img/r1.jpg" alt=""></div></div>
+  <div class="side">
+   <div class="sec">${hist}</div>
+   <div class="sec"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h4>Adjust</h4><div class="seg"><span>Roll</span><span class="on">Frame</span></div></div>${rows}</div>
+   <div class="sec closed"><h4>Black and white points</h4><span>›</span></div>
+   <div class="sec closed"><h4>Scan details</h4><span>›</span></div>
+   <div class="sec closed"><h4>History</h4><span>6 steps ›</span></div>
+  </div></div>
+ ${bottom}
+ <div class="status"><span>Fit · 4482 × 4519 px</span><span>Frame adjusted</span><span class="sp"></span><span>X-T5 · ISO 125 · 1/60 s · f/8</span></div>
+</div>`).join("");
+</script>
+</body></html>

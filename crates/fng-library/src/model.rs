@@ -31,6 +31,14 @@ pub struct Roll {
     pub kind: RollKind,
     pub name: String,
     pub film_stock: String,
+    /// Box speed the roll was shot at.
+    #[serde(default)]
+    pub iso: Option<u32>,
+    /// Date shot, `YYYY-MM-DD`.
+    #[serde(default)]
+    pub shot_on: Option<String>,
+    #[serde(default)]
+    pub dev_notes: String,
     pub created_at: String,
     pub adjust: Adjust,
     pub frames: Vec<Frame>,
@@ -58,13 +66,99 @@ pub struct RollSummary {
     pub cover_frame_ids: Vec<String>,
     #[serde(default)]
     pub scanned_at: String,
+    #[serde(default)]
+    pub iso: Option<u32>,
+    #[serde(default)]
+    pub shot_on: Option<String>,
+    #[serde(default)]
+    pub dev_notes: String,
+}
+
+/// A roll's labels: what the Roll details dialog edits.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct RollInfo {
+    pub name: String,
+    #[serde(default)]
+    pub film_stock: String,
+    #[serde(default)]
+    pub iso: Option<u32>,
+    #[serde(default)]
+    pub shot_on: Option<String>,
+    #[serde(default)]
+    pub dev_notes: String,
+}
+
+pub const MAX_ISO: u32 = 102_400;
+pub const MAX_DEV_NOTES: usize = 4000;
+
+impl RollInfo {
+    /// The labels trimmed and checked: title not empty, ISO 1..=102400, a real date,
+    /// notes at most 4000 characters. An empty date counts as none.
+    pub fn validated(&self) -> Result<RollInfo, LibraryError> {
+        let name = self.name.trim().to_string();
+        if name.is_empty() {
+            return Err(LibraryError::Invalid("Roll title is required".to_string()));
+        }
+        let (iso, shot_on, dev_notes) = validate_labels(self.iso, self.shot_on.as_deref(), &self.dev_notes)?;
+        Ok(RollInfo { name, film_stock: self.film_stock.trim().to_string(), iso, shot_on, dev_notes })
+    }
+}
+
+/// Checks ISO, date shot and notes; returns them normalized.
+pub fn validate_labels(
+    iso: Option<u32>,
+    shot_on: Option<&str>,
+    dev_notes: &str,
+) -> Result<(Option<u32>, Option<String>, String), LibraryError> {
+    if let Some(v) = iso {
+        if !(1..=MAX_ISO).contains(&v) {
+            return Err(LibraryError::Invalid(format!("ISO must be between 1 and {MAX_ISO}")));
+        }
+    }
+    let shot_on = match shot_on.map(str::trim) {
+        None | Some("") => None,
+        Some(d) => {
+            if chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_err() {
+                return Err(LibraryError::Invalid("Date shot must be a date (YYYY-MM-DD)".to_string()));
+            }
+            Some(d.to_string())
+        }
+    };
+    if dev_notes.chars().count() > MAX_DEV_NOTES {
+        return Err(LibraryError::Invalid(format!(
+            "Development notes can be at most {MAX_DEV_NOTES} characters"
+        )));
+    }
+    Ok((iso, shot_on, dev_notes.to_string()))
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ImportTarget {
-    Roll { name: String, film_stock: String },
+    Roll {
+        name: String,
+        film_stock: String,
+        #[serde(default)]
+        iso: Option<u32>,
+        #[serde(default)]
+        shot_on: Option<String>,
+        #[serde(default)]
+        dev_notes: String,
+    },
     Loose,
+}
+
+impl ImportTarget {
+    /// A roll target with a title and film stock and no other labels.
+    pub fn roll(name: &str, film_stock: &str) -> ImportTarget {
+        ImportTarget::Roll {
+            name: name.to_string(),
+            film_stock: film_stock.to_string(),
+            iso: None,
+            shot_on: None,
+            dev_notes: String::new(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -139,6 +233,9 @@ mod tests {
             assert_eq!(f.adjust.black_trim, [0.0; 3]);
         }
         assert_eq!(roll.frames[0].adjust.vividness, 1.5);
+        assert_eq!(roll.iso, None);
+        assert_eq!(roll.shot_on, None);
+        assert_eq!(roll.dev_notes, "");
         // Round-trips with the new fields present.
         let again: Roll = serde_json::from_str(&serde_json::to_string(&roll).unwrap()).unwrap();
         assert_eq!(again, roll);
@@ -152,6 +249,9 @@ mod tests {
         .unwrap();
         assert_eq!((s.needs_review, s.pending, s.adjusted, s.exported, s.disk_bytes), (0, 0, 0, 0, 0));
         assert!(s.cover_frame_ids.is_empty());
+        assert_eq!((s.iso, s.shot_on.clone(), s.dev_notes.as_str()), (None, None, ""));
+        let t: ImportTarget = serde_json::from_str(r#"{"kind":"roll","name":"n","film_stock":"s"}"#).unwrap();
+        assert_eq!(t, ImportTarget::roll("n", "s"));
         let r: ImportResult = serde_json::from_str(&format!(
             r#"{{"roll":{MAIN_ROLL_JSON},"new_frame_ids":[],"skipped":[]}}"#
         ))

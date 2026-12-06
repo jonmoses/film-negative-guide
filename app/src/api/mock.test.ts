@@ -71,7 +71,7 @@ describe("mockApi", () => {
     const preset = (await mockApi.getSettings()).export_presets[1];
     const ids = roll.frames.slice(0, 4).map((f) => f.id);
     const events: Progress[] = [];
-    const run = mockApi.exportFrames(roll.id, ids, preset, null, (p) => events.push(p));
+    const run = mockApi.exportFrames(roll.id, ids, preset, null, false, (p) => events.push(p));
     await vi.advanceTimersByTimeAsync(30);
     await mockApi.cancelJob("export");
     await vi.runAllTimersAsync();
@@ -89,11 +89,16 @@ describe("mockApi", () => {
     expect(a.clip_high.some((v) => v > 0)).toBe(true);
   });
 
-  it("renders views and thumbnails as JPEG blobs", async () => {
+  it("renders views as pictures of the asked rect and size, and thumbnails as JPEG blobs", async () => {
     const roll = await mockApi.getRoll((await mockApi.listRolls())[0].id);
     const f = roll.frames[0];
-    const view = await mockApi.renderView(roll.id, f.id, { source: "proxy", rect: [0, 0, 1, 1], out_width: 100, out_height: 100, mode: "positive", clipping: false });
-    expect(view.type).toBe("image/jpeg");
+    for (const source of ["proxy", "full"] as const) {
+      const view = await mockApi.renderView(roll.id, f.id, { source, rect: [0.25, 0.5, 0.1, 0.2], out_width: 300, out_height: 200, mode: "positive", clipping: false });
+      expect(view.type).toBe("image/svg+xml");
+      const text = await view.text();
+      expect(text).toContain('width="300" height="200"');
+      expect(text.includes('filter="url(#b)"')).toBe(source === "proxy");
+    }
     expect((await mockApi.getThumbnail(roll.id, f.id, "scan")).type).toBe("image/jpeg");
   });
 
@@ -108,5 +113,21 @@ describe("mockApi", () => {
     await expect(
       mockApi.saveExportPreset({ name: "Social Media", builtin: false, format: "jpeg", bit_depth: 8, quality: 80, long_edge: null, naming: "{name}" }),
     ).rejects.toThrow("A built-in preset has that name");
+  });
+
+  it("setRollInfo stores the labels and refuses bad ones with the library's messages", async () => {
+    vi.useRealTimers();
+    const info = { name: " Harbor ", film_stock: "Ilford HP5 Plus", iso: 1600, shot_on: "2026-11-27", dev_notes: "Pushed two stops" };
+    const roll = await mockApi.setRollInfo("roll-3", info);
+    expect([roll.name, roll.iso, roll.shot_on, roll.dev_notes]).toEqual(["Harbor", 1600, "2026-11-27", "Pushed two stops"]);
+    const s = (await mockApi.listRolls()).find((r) => r.id === "roll-3")!;
+    expect([s.name, s.iso, s.shot_on, s.dev_notes]).toEqual(["Harbor", 1600, "2026-11-27", "Pushed two stops"]);
+    await expect(mockApi.setRollInfo("roll-3", { ...info, name: "  " })).rejects.toThrow("Roll title is required");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, iso: 0 })).rejects.toThrow("ISO must be between 1 and 102400");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, shot_on: "tomorrow" })).rejects.toThrow("Date shot must be a date (YYYY-MM-DD)");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, shot_on: "2026-02-30" })).rejects.toThrow("Date shot must be a date (YYYY-MM-DD)");
+    await expect(mockApi.setRollInfo("roll-3", { ...info, dev_notes: "n".repeat(4001) })).rejects.toThrow("Development notes can be at most 4000 characters");
+    await expect(mockApi.setRollInfo("loose", info)).rejects.toThrow();
+    expect((await mockApi.getRoll("roll-3")).name).toBe("Harbor");
   });
 });

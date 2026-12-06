@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Roll vs frame, Whites and Blacks</title>
+<style>
+@font-face{font-family:Plex;font-weight:400;src:url(fonts/ibm-plex-sans-latin-400-normal.woff2)}
+@font-face{font-family:Plex;font-weight:500;src:url(fonts/ibm-plex-sans-latin-500-normal.woff2)}
+@font-face{font-family:Plex;font-weight:600;src:url(fonts/ibm-plex-sans-latin-600-normal.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#161616;color:#e9e1d8;font:15px/1.5 Plex,sans-serif;padding:30px;font-variant-numeric:tabular-nums}
+h1{font-size:22px;font-weight:600;margin:0 0 6px}h2{font-size:17px;font-weight:600;margin:38px 0 4px}h3{font-size:13px;font-weight:500;color:#8b8178;margin:0 0 8px}
+p.note,ul.note{margin:0 0 14px;max-width:70em;color:#a89d92}ul.note{padding-left:1.2em}b{color:#e9e1d8}
+.pair{display:flex;gap:34px;align-items:flex-start}
+.mock{width:470px;background:#0d0d0d;border-radius:8px;overflow:hidden;font-size:13px;box-shadow:0 14px 40px rgba(0,0,0,.6)}
+.pan{background:#111;padding:0}
+.sec{padding:13px 15px;border-bottom:1px solid #242424}
+.sec h4{margin:0 0 8px;font-size:13px;font-weight:600}
+.row{display:grid;grid-template-columns:96px 1fr 56px;gap:10px;align-items:center;height:30px}
+.tr{height:2px;background:#333;position:relative}.tr i{position:absolute;top:-6px;width:14px;height:14px;border-radius:50%;background:#ddd5cc}
+.tr u{position:absolute;top:0;height:2px;background:var(--c,#ff3b1f)}
+.v{text-align:right;background:#000;border-radius:3px;padding:3px 6px;font-weight:500;color:var(--c,#ff5a3a);text-shadow:0 0 8px var(--g,rgba(255,70,40,.7))}
+.sep{height:1px;background:#242424;margin:8px 0}
+.strip{display:flex;gap:6px;padding:10px 12px;background:#0d0d0d}
+.strip img{height:44px;width:64px;object-fit:cover;opacity:.55}
+.strip img.on{opacity:1;outline:2px solid #ff3b1f;outline-offset:1px}
+.amber{--c:#e0a03c;--g:rgba(224,160,60,.6)}
+.amber .strip img{opacity:1;outline:2px solid #e0a03c;outline-offset:1px}
+/* A */
+.tabs{display:grid;grid-template-columns:1fr 1fr}
+.tabs span{padding:11px 0;text-align:center;font-weight:600;color:#8b8178;background:#0d0d0d;border-bottom:2px solid #242424}
+.tabs span.on{color:#120503;background:#ff3b1f;border-color:#ff3b1f}
+.amber .tabs span.on{background:#e0a03c;border-color:#e0a03c}
+.banner{background:#3a2a10;color:#f1c77c;padding:8px 15px;font-weight:500}
+.amber .pan{box-shadow:inset 3px 0 0 #e0a03c}
+/* B */
+.card{margin:12px;border-radius:6px;background:#161616}
+.card .hd{display:flex;justify-content:space-between;padding:10px 12px;font-weight:600}
+.card .hd small{font-weight:400;color:#8b8178}
+.card .bd{padding:2px 12px 10px}
+.card.roll{background:#2a1f0e;box-shadow:inset 0 0 0 1px #6b4c18}
+.card.roll .hd{color:#f1c77c}
+</style></head><body>
+<h1>Two changes to the Color panel</h1>
+
+<h2>1 · Whites and Blacks sliders (same in both options)</h2>
+<p class="note">Two new sliders in the main list, under Exposure. Each moves all three color channels' points together, so the color balance stays put.</p>
+<ul class="note">
+<li><b>Whites</b> to the right: clip more of the highlights, for purer whites. To the left: hold highlights back.</li>
+<li><b>Blacks</b> to the right: lift shadows off true black, for a softer look. To the left: deeper blacks, clipping more.</li>
+<li>The per-channel points stay in their closed section for color work. Whites and Blacks shift those three together; double-click returns them to automatic.</li></ul>
+
+<h2>2 · Making roll adjustments unmistakable: A or B</h2>
+<div class="pair">
+<div>
+<h3>A · Two tabs. "Whole roll" turns the panel amber.</h3>
+<div class="mock amber"><div class="pan">
+ <div class="tabs"><span>This frame</span><span class="on">Whole roll</span></div>
+ <div class="banner">Changes apply to all 11 frames</div>
+ <div class="sec">
+  <div class="row"><span>Exposure</span><div class="tr"><u style="left:50%;width:9%"></u><i style="left:57%"></i></div><span class="v">+0.35</span></div>
+  <div class="row"><span>Whites</span><div class="tr"><u style="left:50%;width:14%"></u><i style="left:62%"></i></div><span class="v">+12</span></div>
+  <div class="row"><span>Blacks</span><div class="tr"><i style="left:48%"></i></div><span class="v">0</span></div>
+  <div class="sep"></div>
+  <div class="row"><span>Brightness</span><div class="tr"><i style="left:48%"></i></div><span class="v">0</span></div>
+  <div class="row"><span>Temperature</span><div class="tr"><u style="left:40%;width:10%"></u><i style="left:38%"></i></div><span class="v">−12</span></div>
+  <div class="row"><span>Tint</span><div class="tr"><i style="left:48%"></i></div><span class="v">0</span></div>
+  <div class="row"><span>Vividness</span><div class="tr"><i style="left:48%"></i></div><span class="v">0.0</span></div>
+ </div></div>
+ <div class="strip"><img src="img/r2.jpg"><img src="img/r3.jpg"><img src="img/r4.jpg"><img src="img/r1.jpg"><img src="img/r5.jpg"><img src="img/r6.jpg"></div>
+</div>
+<p class="note" style="width:470px;margin-top:10px">One set of sliders, one mode at a time. In roll mode the tab, banner, readouts, slider fills and every filmstrip frame turn amber. "This frame" looks as it does today, in red, with only the current frame outlined.</p>
+</div>
+<div>
+<h3>B · No modes. Roll and frame are two separate boxes.</h3>
+<div class="mock"><div class="pan">
+ <div class="card roll amber"><div class="hd">Whole roll <small>all 11 frames</small></div><div class="bd">
+  <div class="row"><span>Exposure</span><div class="tr"><u style="left:50%;width:9%"></u><i style="left:57%"></i></div><span class="v">+0.35</span></div>
+  <div class="row"><span>Whites</span><div class="tr"><u style="left:50%;width:14%"></u><i style="left:62%"></i></div><span class="v">+12</span></div>
+  <div class="row"><span>Blacks</span><div class="tr"><i style="left:48%"></i></div><span class="v">0</span></div>
+  <div class="row"><span>Temperature</span><div class="tr"><u style="left:40%;width:10%"></u><i style="left:38%"></i></div><span class="v">−12</span></div>
+  <div style="color:#8b8178;padding:4px 0 0">Brightness, Tint, Vividness ›</div></div></div>
+ <div class="card"><div class="hd">This frame <small>04, on top of the roll</small></div><div class="bd">
+  <div class="row"><span>Exposure</span><div class="tr"><i style="left:48%"></i></div><span class="v">0.00</span></div>
+  <div class="row"><span>Whites</span><div class="tr"><i style="left:48%"></i></div><span class="v">0</span></div>
+  <div class="row"><span>Blacks</span><div class="tr"><u style="left:50%;width:8%"></u><i style="left:56%"></i></div><span class="v">+6</span></div>
+  <div class="row"><span>Temperature</span><div class="tr"><i style="left:48%"></i></div><span class="v">0</span></div>
+  <div style="color:#8b8178;padding:4px 0 0">Brightness, Tint, Vividness ›</div></div></div>
+ </div>
+ <div class="strip"><img src="img/r2.jpg"><img src="img/r3.jpg"><img src="img/r4.jpg"><img class="on" src="img/r1.jpg"><img src="img/r5.jpg"><img src="img/r6.jpg"></div>
+</div>
+<p class="note" style="width:470px;margin-top:10px">You can never be "in roll mode" by accident, because there is no mode: the amber box is always the roll, the gray box always the frame. Cost: twice the sliders on screen, so the less-used ones fold away in each box.</p>
+</div>
+</div>
+</body></html>

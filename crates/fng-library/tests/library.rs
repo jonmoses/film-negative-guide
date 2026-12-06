@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fng_engine::{ClipRule, ExportFormat, ExportPreset, Tuning};
-use fng_library::{ImportTarget, Library, LibraryError, RollKind, Settings};
+use fng_library::{ImportTarget, Library, LibraryError, RollInfo, RollKind, Settings};
 
 fn write(dir: &Path, name: &str, contents: &str) -> PathBuf {
     let p = dir.join(name);
@@ -12,7 +12,7 @@ fn write(dir: &Path, name: &str, contents: &str) -> PathBuf {
 }
 
 fn roll_target(name: &str) -> ImportTarget {
-    ImportTarget::Roll { name: name.to_string(), film_stock: "Kodak Gold 200".to_string() }
+    ImportTarget::roll(name, "Kodak Gold 200")
 }
 
 fn no_tmp_files(dir: &Path) -> bool {
@@ -150,20 +150,115 @@ fn save_roll_persists_and_leaves_no_tmp() {
     assert!(no_tmp_files(&lib.roll_dir(&roll.id).unwrap()));
 }
 
+fn info(name: &str) -> RollInfo {
+    RollInfo {
+        name: name.to_string(),
+        film_stock: "Portra 400".to_string(),
+        iso: Some(400),
+        shot_on: Some("2026-10-03".to_string()),
+        dev_notes: "Pushed one stop, C-41 at home".to_string(),
+    }
+}
+
 #[test]
-fn rename_roll_keeps_folder() {
+fn set_roll_info_keeps_folder_and_updates_summary() {
     let t = tempfile::tempdir().unwrap();
     let a = write(&t.path().join("src"), "a.jpg", "a");
     let lib = Library::open(&t.path().join("lib")).unwrap();
     let roll = lib.import(&[a], &roll_target("Old")).unwrap().roll;
-    let renamed = lib.rename_roll(&roll.id, "New", "Portra 400").unwrap();
-    assert_eq!(renamed.name, "New");
-    assert_eq!(renamed.film_stock, "Portra 400");
-    let list = lib.list_rolls().unwrap();
-    assert_eq!(list[0].name, "New");
+    let updated = lib.set_roll_info(&roll.id, &info("  New ")).unwrap();
+    assert_eq!(updated.name, "New");
+    assert_eq!(updated.film_stock, "Portra 400");
+    assert_eq!(updated.iso, Some(400));
+    assert_eq!(updated.shot_on.as_deref(), Some("2026-10-03"));
+    assert_eq!(updated.dev_notes, "Pushed one stop, C-41 at home");
+    assert_eq!(lib.load_roll(&roll.id).unwrap(), updated);
+    let s = &lib.list_rolls().unwrap()[0];
+    assert_eq!(s.name, "New");
+    assert_eq!(s.film_stock, "Portra 400");
+    assert_eq!((s.iso, s.shot_on.as_deref(), s.dev_notes.as_str()), (Some(400), Some("2026-10-03"), "Pushed one stop, C-41 at home"));
     assert!(lib.root.join("Rolls/Old").is_dir());
     assert!(!lib.root.join("Rolls/New").exists());
-    assert!(matches!(lib.rename_roll("loose", "X", ""), Err(LibraryError::Invalid(_))));
+    assert!(no_tmp_files(&lib.root.join("Rolls/Old")));
+    assert!(matches!(lib.set_roll_info("loose", &info("X")), Err(LibraryError::Invalid(_))));
+}
+
+#[test]
+fn set_roll_info_refuses_bad_labels_with_a_message() {
+    let t = tempfile::tempdir().unwrap();
+    let a = write(&t.path().join("src"), "a.jpg", "a");
+    let lib = Library::open(&t.path().join("lib")).unwrap();
+    let roll = lib.import(&[a], &roll_target("Keep")).unwrap().roll;
+    let cases = [
+        (RollInfo { name: "   ".into(), ..info("x") }, "Roll title is required"),
+        (RollInfo { iso: Some(0), ..info("x") }, "ISO must be between 1 and 102400"),
+        (RollInfo { iso: Some(102_401), ..info("x") }, "ISO must be between 1 and 102400"),
+        (RollInfo { shot_on: Some("tomorrow".into()), ..info("x") }, "Date shot must be a date (YYYY-MM-DD)"),
+        (RollInfo { shot_on: Some("2026-02-30".into()), ..info("x") }, "Date shot must be a date (YYYY-MM-DD)"),
+        (RollInfo { dev_notes: "n".repeat(4001), ..info("x") }, "Development notes can be at most 4000 characters"),
+    ];
+    for (bad, message) in cases {
+        match lib.set_roll_info(&roll.id, &bad) {
+            Err(LibraryError::Invalid(m)) => assert_eq!(m, message),
+            other => panic!("expected refusal for {bad:?}, got {other:?}"),
+        }
+    }
+    assert_eq!(lib.load_roll(&roll.id).unwrap(), roll);
+    // The limits themselves are allowed; an empty date counts as none.
+    let ok = RollInfo { iso: Some(102_400), shot_on: Some("".into()), dev_notes: "n".repeat(4000), ..info("x") };
+    let saved = lib.set_roll_info(&roll.id, &ok).unwrap();
+    assert_eq!(saved.shot_on, None);
+}
+
+#[test]
+fn import_as_roll_stores_all_five_labels() {
+    let t = tempfile::tempdir().unwrap();
+    let a = write(&t.path().join("src"), "a.jpg", "a");
+    let lib = Library::open(&t.path().join("lib")).unwrap();
+    let target = ImportTarget::Roll {
+        name: "Coast".into(),
+        film_stock: "Ektar 100".into(),
+        iso: Some(100),
+        shot_on: Some("2026-09-14".into()),
+        dev_notes: "Lab: Carmencita".into(),
+    };
+    let roll = lib.import(&[a.clone()], &target).unwrap().roll;
+    let loaded = lib.load_roll(&roll.id).unwrap();
+    assert_eq!(loaded.name, "Coast");
+    assert_eq!(loaded.film_stock, "Ektar 100");
+    assert_eq!(loaded.iso, Some(100));
+    assert_eq!(loaded.shot_on.as_deref(), Some("2026-09-14"));
+    assert_eq!(loaded.dev_notes, "Lab: Carmencita");
+    let json = fs::read_to_string(lib.root.join("Rolls/Coast/roll.json")).unwrap();
+    assert!(json.contains("\"iso\": 100"));
+
+    // Bad labels refuse the import before anything is copied.
+    let bad = ImportTarget::Roll {
+        name: "Bad".into(),
+        film_stock: String::new(),
+        iso: Some(0),
+        shot_on: None,
+        dev_notes: String::new(),
+    };
+    assert!(matches!(lib.import(&[a], &bad), Err(LibraryError::Invalid(_))));
+    assert!(!lib.root.join("Rolls/Bad").exists());
+}
+
+#[test]
+fn roll_json_without_labels_loads_with_none() {
+    let t = tempfile::tempdir().unwrap();
+    let a = write(&t.path().join("src"), "a.jpg", "a");
+    let lib = Library::open(&t.path().join("lib")).unwrap();
+    let roll = lib.import(&[a], &roll_target("Old file")).unwrap().roll;
+    let path = lib.root.join("Rolls/Old file/roll.json");
+    let mut value: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let map = value.as_object_mut().unwrap();
+    for key in ["iso", "shot_on", "dev_notes"] {
+        assert!(map.remove(key).is_some());
+    }
+    fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+    let loaded = lib.load_roll(&roll.id).unwrap();
+    assert_eq!((loaded.iso, loaded.shot_on, loaded.dev_notes.as_str()), (None, None, ""));
 }
 
 #[test]
@@ -188,7 +283,7 @@ fn settings_defaults_and_round_trip() {
 
     let saved = Settings {
         library_root: t.path().join("lib"),
-        tuning: Tuning { clip_rule: ClipRule::PixelShare, edge_percentile: 0.2 },
+        tuning: Tuning { clip_rule: ClipRule::PixelShare, edge_percentile: 0.2, ..Tuning::default() },
         export_presets: vec![ExportPreset {
             name: "Mine".into(),
             builtin: false,

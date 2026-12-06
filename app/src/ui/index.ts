@@ -1,11 +1,13 @@
 export { TopBar, type TopBarProps, type Step } from "./TopBar";
 export { Toolbar, Segmented, ToggleButton, ToolButton, type SegmentedOption, type SegmentedProps, type ToggleButtonProps, type ToolButtonProps } from "./Toolbar";
-export { Panel, Section, KeyValue } from "./Panel";
-export { NumberField, type NumberFieldProps } from "./NumberField";
-export { Slider, type SliderProps } from "./Slider";
+export { Panel, Section, KeyValue, sectionKey, type SectionProps } from "./Panel";
+export { Menu, type MenuItem, type MenuProps } from "./Menu";
+export { Slider, clampRound, formatSigned, type SliderProps } from "./Slider";
 export { ProgressRing } from "./ProgressRing";
 export { ProgressBar } from "./ProgressBar";
 export { StatusBar } from "./StatusBar";
 export { Thumb, type ThumbProps } from "./Thumb";
 export { Filmstrip, type FilmstripProps } from "./Filmstrip";
 export { Histogram, type HistogramMode } from "./Histogram";
+export { ZoomControls, zoomKeys, wheelZoom, useWheel, type ZoomControlsProps } from "./Zoom";
+export { RollDetails, RollFields, ISO_CHOICES, emptyRollInfo, rollInfoOf, labelLine, useFilmStocks, type RollDetailsProps, type RollFieldsProps } from "./RollDetails";

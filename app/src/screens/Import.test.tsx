@@ -24,7 +24,7 @@ describe("Import", () => {
     expect(importBtn()).toBeDisabled();
     await chooseFiles();
     expect(importBtn()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Trip" } });
     expect(importBtn()).toBeEnabled();
   });
 
@@ -32,10 +32,10 @@ describe("Import", () => {
     const spy = vi.spyOn(mockApi, "importFiles");
     render(<Import />);
     await chooseFiles();
-    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Trip" } });
     fireEvent.click(importBtn());
     await waitFor(() => expect(useStore.getState().screen).toBe("frame"));
-    expect(spy.mock.calls[0][1]).toEqual({ kind: "roll", name: "Trip", film_stock: "" });
+    expect(spy.mock.calls[0][1]).toEqual({ kind: "roll", name: "Trip", film_stock: "", iso: null, shot_on: null, dev_notes: "" });
     expect(useStore.getState().roll?.name).toBe("Trip");
     expect(useStore.getState().selectedFrameId).toBe(useStore.getState().roll?.frames[0].id);
   });
@@ -44,7 +44,7 @@ describe("Import", () => {
     const spy = vi.spyOn(mockApi, "importFiles");
     render(<Import />);
     fireEvent.click(screen.getByLabelText("Import as frames"));
-    expect(screen.queryByLabelText("Roll name")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
     await chooseFiles();
     fireEvent.click(importBtn());
     await waitFor(() => expect(useStore.getState().screen).toBe("frame"));
@@ -56,7 +56,7 @@ describe("Import", () => {
     vi.spyOn(mockApi, "importFiles").mockImplementation(async (p, t, cb) => ({ ...(await orig(p, t, cb)), skipped: ["/x/notes.txt"] }));
     render(<Import />);
     await chooseFiles();
-    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Trip" } });
     fireEvent.click(importBtn());
     expect(await screen.findByText("Skipped 1 files that are not supported scans.")).toBeInTheDocument();
     expect(useStore.getState().screen).toBe("import");
@@ -68,10 +68,69 @@ describe("Import", () => {
     vi.spyOn(mockApi, "importFiles").mockRejectedValue(new Error("Disk full"));
     render(<Import />);
     await chooseFiles();
-    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Trip" } });
     fireEvent.click(importBtn());
     expect(await screen.findByText("Disk full")).toBeInTheDocument();
     expect(useStore.getState().screen).toBe("import");
+  });
+});
+
+describe("Import roll labels", () => {
+  const LABELS = ["Title", "Film stock", "ISO", "Date shot", "Development notes"];
+
+  it("shows the five fields, in order, for a roll and none for loose frames", async () => {
+    render(<Import />);
+    const fields = LABELS.map((l) => screen.getByLabelText(l));
+    for (let i = 1; i < fields.length; i++) {
+      expect(fields[i - 1].compareDocumentPosition(fields[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(screen.getByLabelText("Film stock")).toHaveAttribute("placeholder", "Kodak Gold 200");
+    expect(screen.getByLabelText("Date shot")).toHaveAttribute("type", "date");
+    expect(screen.getByLabelText("Development notes").tagName).toBe("TEXTAREA");
+    expect(screen.getByLabelText("Development notes")).toHaveAttribute("rows", "4");
+    expect(screen.getByLabelText("Development notes")).toHaveAttribute("placeholder", "Lab, developer, push or pull, anything worth remembering");
+    const iso = Array.from((screen.getByLabelText("ISO") as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(iso).toEqual(["—", "25", "50", "64", "100", "125", "160", "200", "250", "320", "400", "500", "800", "1600", "3200"]);
+    fireEvent.click(screen.getByLabelText("Import as frames"));
+    for (const l of LABELS) expect(screen.queryByLabelText(l)).toBeNull();
+  });
+
+  it("offers the stocks already in the library", async () => {
+    render(<Import />);
+    const list = screen.getByLabelText("Film stock").getAttribute("list")!;
+    await waitFor(() => {
+      const options = Array.from(document.getElementById(list)!.querySelectorAll("option")).map((o) => o.value);
+      expect(options).toEqual(["Ilford HP5 Plus", "Kodak Gold 200", "Kodak Portra 400"]);
+    });
+  });
+
+  it("passes all five labels in the target", async () => {
+    const spy = vi.spyOn(mockApi, "importFiles");
+    render(<Import />);
+    await chooseFiles();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: " Coast " } });
+    fireEvent.change(screen.getByLabelText("Film stock"), { target: { value: "Ektar 100" } });
+    fireEvent.change(screen.getByLabelText("ISO"), { target: { value: "100" } });
+    fireEvent.change(screen.getByLabelText("Date shot"), { target: { value: "2026-09-14" } });
+    fireEvent.change(screen.getByLabelText("Development notes"), { target: { value: "Lab: Carmencita" } });
+    fireEvent.click(importBtn());
+    await waitFor(() => expect(useStore.getState().screen).toBe("frame"));
+    expect(spy.mock.calls[0][1]).toEqual({
+      kind: "roll", name: "Coast", film_stock: "Ektar 100", iso: 100, shot_on: "2026-09-14", dev_notes: "Lab: Carmencita",
+    });
+    const roll = useStore.getState().roll!;
+    expect([roll.name, roll.iso, roll.shot_on, roll.dev_notes]).toEqual(["Coast", 100, "2026-09-14", "Lab: Carmencita"]);
+  });
+
+  it("keeps Import off while the title is empty or blank", async () => {
+    render(<Import />);
+    await chooseFiles();
+    fireEvent.change(screen.getByLabelText("Film stock"), { target: { value: "Ektar 100" } });
+    expect(importBtn()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "   " } });
+    expect(importBtn()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Coast" } });
+    expect(importBtn()).toBeEnabled();
   });
 });
 
@@ -81,14 +140,14 @@ describe("Import progress", () => {
     render(<Import />);
     fireEvent.click(screen.getByRole("button", { name: "Choose files…" }));
     await screen.findByText(`${paths.length} items selected`);
-    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Trip" } });
     fireEvent.click(importBtn());
   }
 
   it("disables Import until files and a roll name", async () => {
     render(<Import />);
     expect(importBtn()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Roll name"), { target: { value: "Trip" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Trip" } });
     expect(importBtn()).toBeDisabled();
     await chooseFiles();
     expect(importBtn()).toBeEnabled();
@@ -115,7 +174,8 @@ describe("Import progress", () => {
   it("cancels once and shows the canceled message", async () => {
     const spy = vi.spyOn(mockApi, "cancelJob");
     await start(["/x/a.RAF", "/x/b.RAF", "/x/c.RAF", "/x/d.RAF", "/x/e.RAF"]);
-    const btn = await screen.findByRole("button", { name: "CANCEL" });
+    await screen.findByText("Developing");
+    const btn = screen.getByRole("button", { name: "Cancel" });
     fireEvent.click(btn);
     fireEvent.click(screen.getByRole("button", { name: "Canceling…" }));
     expect(spy).toHaveBeenCalledTimes(1);

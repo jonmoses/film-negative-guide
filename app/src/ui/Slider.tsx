@@ -1,5 +1,15 @@
-import { useId, useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { NumberField, clampRound } from "./NumberField";
+import { useId, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+
+/** `v` clamped to min..max and rounded to `decimals`. */
+export const clampRound = (v: number, min: number, max: number, decimals: number) =>
+  Number(Math.min(max, Math.max(min, v)).toFixed(decimals));
+
+/** "+0.35", "−0.50" (typographic minus), "0.00". */
+export function formatSigned(v: number, decimals: number): string {
+  const text = Math.abs(v).toFixed(decimals);
+  if (Number(text) === 0) return text;
+  return `${v > 0 ? "+" : "−"}${text}`;
+}
 
 export interface SliderProps {
   label: string;
@@ -9,20 +19,28 @@ export interface SliderProps {
   step: number;
   decimals?: number;
   neutral: number;
-  note?: string;
+  note?: ReactNode;
   suffix?: string;
+  /** Show a leading "+" or "−" on the readout. */
+  signed?: boolean;
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
 }
 
+/** Share of the range covered by dragging one track width: slow enough to fine tune. */
+export const DRAG_SPEED = 0.35;
+/** The same with Shift held. */
+export const FINE_SPEED = 0.07;
+
 interface Drag { id: number; x: number; value: number; shift: boolean; width: number }
 
 /**
- * Label, range input with a tick at `neutral`, typed value and an optional note.
- * Double-click resets to `neutral`; holding Shift while dragging moves at one
- * tenth the speed. `onChange` fires while dragging, `onCommit` on release.
+ * Label, range input with a tick at `neutral`, a read-only value readout and an
+ * optional note. Values are never typed.
+ * Double-click resets to `neutral`. A drag starts from the current value and
+ * moves at about a third of the pointer's speed; Shift makes it five times finer. `onChange` fires while dragging, `onCommit` on release.
  */
-export function Slider({ label, value, min, max, step, decimals = 0, neutral, note, suffix, onChange, onCommit }: SliderProps) {
+export function Slider({ label, value, min, max, step, decimals = 0, neutral, note, suffix, signed = false, onChange, onCommit }: SliderProps) {
   const id = useId();
   const drag = useRef<Drag | null>(null);
   const live = useRef(value);
@@ -45,12 +63,8 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
     e.preventDefault();
     e.currentTarget.focus();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    let start = value;
-    if (!e.shiftKey) {
-      start = snap(min + ((e.clientX - rect.left) / rect.width) * (max - min));
-      emit(start);
-    }
-    drag.current = { id: e.pointerId, x: e.clientX, value: start, shift: e.shiftKey, width: rect.width };
+    // A press never jumps the value to the pointer: every drag starts from the current value.
+    drag.current = { id: e.pointerId, x: e.clientX, value, shift: e.shiftKey, width: rect.width };
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLInputElement>) => {
@@ -61,7 +75,7 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
       drag.current = { ...d, x: e.clientX, value: live.current, shift: e.shiftKey };
       return;
     }
-    const speed = d.shift ? 0.1 : 1;
+    const speed = d.shift ? FINE_SPEED : DRAG_SPEED;
     emit(snap(d.value + ((e.clientX - d.x) / d.width) * (max - min) * speed));
   };
 
@@ -73,13 +87,24 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
     onCommit(live.current);
   };
 
-  const tick = max > min ? ((neutral - min) / (max - min)) * 100 : 0;
+  const pos = (v: number) => (max > min ? ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * 100 : 0);
+  const tick = pos(neutral);
+  const at = pos(value);
+  const lo = Math.min(tick, at);
+  const hi = Math.max(tick, at);
 
   return (
     <div className="sld">
       <label htmlFor={id}>{label}</label>
       <div className="trk">
-        <i className="tick" style={{ left: `calc(6px + (100% - 12px) * ${tick / 100})` }} aria-hidden="true" />
+        <i className="tick" style={{ left: `calc(7px + (100% - 14px) * ${tick / 100})` }} aria-hidden="true" />
+        {hi > lo && (
+          <i
+            className="fill"
+            style={{ left: `calc(7px + (100% - 14px) * ${lo / 100})`, width: `calc((100% - 14px) * ${(hi - lo) / 100})` }}
+            aria-hidden="true"
+          />
+        )}
         <input
           id={id}
           type="range"
@@ -109,20 +134,10 @@ export function Slider({ label, value, min, max, step, decimals = 0, neutral, no
           }}
         />
       </div>
-      <NumberField
-        label={`${label} value`}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        decimals={decimals}
-        suffix={suffix}
-        onCommit={(v) => {
-          live.current = v;
-          onChange(v);
-          onCommit(v);
-        }}
-      />
+      <output className="num" htmlFor={id} aria-label={`${label} value`}>
+        {signed ? formatSigned(value, decimals) : value.toFixed(decimals)}
+        {suffix && <small aria-hidden="true">{suffix}</small>}
+      </output>
       {note && <small className="note">{note}</small>}
     </div>
   );

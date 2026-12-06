@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use fng_engine::analyze::analyze;
+use fng_engine::analyze::analyze_inner;
 use fng_engine::convert::convert;
 use fng_engine::decode::{decode_file_sized, is_supported, make_proxy, RawSize};
 use fng_engine::export::{resize_long_edge, to_jpeg_bytes};
@@ -86,7 +86,7 @@ fn process(
         straighten: 0.0,
         flip_v: false,
     };
-    let analysis = analyze(&extract_frame(&proxy, &geom, Interp::Bilinear, None), 0.1);
+    let analysis = analyze_inner(&extract_frame(&proxy, &geom, Interp::Bilinear, None), 0.1);
     let adjust = Adjust { vividness, ..Adjust::default() };
     let tuning = Tuning { clip_rule: rule, ..Tuning::default() };
     let full = decode_file_sized(input, RawSize::Full)?;

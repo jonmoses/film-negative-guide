@@ -3,26 +3,21 @@ import { api } from "../api";
 import type { Frame, Geometry, Id } from "../api";
 import { useStore } from "../store";
 import {
-  Filmstrip, KeyValue, NumberField, Panel, ProgressBar, Section, Segmented, Slider, StatusBar, ToggleButton, ToolButton,
-  Toolbar, TopBar,
+  Filmstrip, KeyValue, Menu, Panel, ProgressBar, Section, Slider, StatusBar, ToggleButton, ToolButton,
+  Toolbar, TopBar, ZoomControls, sectionKey, zoomKeys, type MenuItem,
 } from "../ui";
+import { labelLine } from "../ui/RollDetails";
+import { useRollDetails } from "./useRollDetails";
 import { formatEta } from "../lib/format";
-import { moveCorner, nudge } from "../lib/geometry";
+import { nudge } from "../lib/geometry";
 import { shortcutKey } from "../lib/shortcuts";
+import { PROXY_EDGE, percent, type Zoom } from "../lib/zoom";
 import CornerEditor from "./frame/CornerEditor";
 import "./frame/frame.css";
 
-type Zoom = "fit" | "1" | "2";
-
-const PROXY_EDGE = 1600;
 const SAVE_MS = 300;
 const SIZE_MS = 150;
 const CORNERS = ["TL", "TR", "BR", "BL"];
-const ZOOMS: { value: Zoom; label: string }[] = [
-  { value: "fit", label: "Fit" },
-  { value: "1", label: "100%" },
-  { value: "2", label: "200%" },
-];
 
 const index2 = (i: number) => String(i + 1).padStart(2, "0");
 const isPending = (f: Frame) => f.width === 0;
@@ -46,6 +41,7 @@ interface PendingSave { rollId: Id; frameId: Id; geometry: Geometry; timer: Retu
 
 export default function FrameStep() {
   const roll = useStore((s) => s.roll);
+  const details = useRollDetails();
   const selectedFrameId = useStore((s) => s.selectedFrameId);
   const selectedIds = useStore((s) => s.selectedIds);
   const selectFrame = useStore((s) => s.selectFrame);
@@ -56,6 +52,8 @@ export default function FrameStep() {
   const undo = useStore((s) => s.undo);
 
   const [zoom, setZoom] = useState<Zoom>("fit");
+  const [fit, setFit] = useState<number | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const [loupe, setLoupe] = useState(true);
   const [thirds, setThirds] = useState(true);
   const [showResult, setShowResult] = useState(false);
@@ -198,15 +196,6 @@ export default function FrameStep() {
     return `${Math.round(x * frame.width)}, ${Math.round(y * frame.height)}`;
   };
 
-  const typeCorner = (i: number, axis: 0 | 1, px: number) => {
-    const f = currentFrame();
-    if (!f || isPending(f)) return;
-    const p = [...f.geometry.corners[i]] as [number, number];
-    p[axis] = px / (axis === 0 ? f.width : f.height);
-    const next = { ...f.geometry, corners: moveCorner(f.geometry.corners, i, p) };
-    commit(`Corner ${CORNERS[i]}`, cornerDetail(next, i), next, f.geometry);
-  };
-
   const nudgeCorner = (i: number, dx: number, dy: number) => {
     const f = currentFrame();
     if (!f || isPending(f)) return;
@@ -294,7 +283,10 @@ export default function FrameStep() {
   };
 
   // Keys.
+  const zoomRef = useRef({ zoom, fit });
+  zoomRef.current = { zoom, fit };
   const keys: Record<string, () => void> = {
+    ...zoomKeys(() => zoomRef.current, setZoom),
     Escape: () => setCorner(null),
     Enter: confirm,
     l: () => setLoupe((v) => !v),
@@ -349,7 +341,6 @@ export default function FrameStep() {
   };
   const aspect = frame && frame.width > 0 ? frame.width / frame.height : 1.5;
   const proxyHeight = aspect >= 1 ? PROXY_EDGE / aspect : PROXY_EDGE;
-  const scale = zoom === "fit" ? null : proxyHeight * Number(zoom);
   const g = frame?.geometry;
   const px = g && frame ? g.corners.map(([x, y]) => [Math.round(x * frame.width), Math.round(y * frame.height)]) : [];
   const status = frame ? statusOf(frame) : null;
@@ -357,34 +348,41 @@ export default function FrameStep() {
     void flush();
     goTo(s);
   };
+  const more: MenuItem[] = [
+    { kind: "toggle", label: "Loupe", hint: "L", checked: loupe, onSelect: () => setLoupe((v) => !v) },
+    { kind: "toggle", label: "Thirds", hint: "G", checked: thirds, onSelect: () => setThirds((v) => !v) },
+    { kind: "separator" },
+    { label: "Re-detect", hint: "D", onSelect: () => void redetect(), disabled: !ready },
+    { label: "Re-detect all", onSelect: () => void redetectAll() },
+    { label: "Apply to all frames", onSelect: () => void applyToAll(), disabled: !ready },
+    ...details.items,
+  ];
 
   return (
     <div className="fs">
       <TopBar
         title={roll.name}
-        sub={`${roll.film_stock ? `${roll.film_stock} · ` : ""}Frame ${index + 1} of ${frames.length}`}
+        sub={labelLine(roll, `Frame ${index + 1} of ${frames.length}`)}
         step="frame"
         onStep={leaving}
         right={
-          <button type="button" className="pill" onClick={() => { void flush(); goTo("library"); }}>
+          <button type="button" className="tool quiet" onClick={() => { void flush(); goTo("library"); }}>
             Library
           </button>
         }
       />
       <Toolbar label="Frame tools">
-        <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
-        <ToggleButton pressed={loupe} onChange={setLoupe} hint="L">Loupe</ToggleButton>
-        <ToggleButton pressed={thirds} onChange={setThirds} hint="G">Thirds</ToggleButton>
+        <ZoomControls zoom={zoom} fit={fit ?? 1} onChange={setZoom} disabled={fit === null || !ready || showResult} />
         <ToggleButton pressed={showResult} onChange={setShowResult} hint="P">Show result</ToggleButton>
         <span className="spacer" />
         <span className="mono dim">
           {counts.auto} auto · {counts.review} need review · {counts.confirmed} confirmed
         </span>
         <span className="spacer" />
-        <ToolButton onClick={() => void doUndo()}>↶ Undo</ToolButton>
-        <ToolButton hint="D" onClick={() => void redetect()} disabled={!ready}>Re-detect</ToolButton>
-        <ToolButton onClick={() => void redetectAll()}>Re-detect all</ToolButton>
-        <ToolButton onClick={() => void applyToAll()} disabled={!ready}>Apply to all frames</ToolButton>
+        <ToolButton className="quiet" onClick={() => void doUndo()}>
+          <span aria-hidden="true">↶ </span>Undo
+        </ToolButton>
+        <Menu items={more} />
       </Toolbar>
       <div className="fs-body">
         <Panel side="left">
@@ -419,7 +417,7 @@ export default function FrameStep() {
               )}
             </div>
           )}
-          <div className={zoom === "fit" ? "fs-stage fit" : "fs-stage"}>
+          <div ref={stageRef} className={zoom === "fit" || showResult ? "fs-stage fit" : "fs-stage"}>
             {frame && !ready && <p className="fs-empty">This scan is not processed yet.</p>}
             {frame && ready && showResult && (
               <div className="fs-result">{resultUrl && <img src={resultUrl} alt={`Result of frame ${index2(index)}`} />}</div>
@@ -434,7 +432,11 @@ export default function FrameStep() {
                 onSelect={setCorner}
                 loupe={loupe}
                 thirds={thirds}
-                scale={scale}
+                zoom={zoom}
+                onZoom={setZoom}
+                onFit={setFit}
+                unit={proxyHeight}
+                stageRef={stageRef}
                 onChange={(next) => {
                   replaceGeometry(frame.id, next);
                   schedule(roll.id, frame.id, next);
@@ -456,7 +458,8 @@ export default function FrameStep() {
               ]}
             />
           </Section>
-          <Section title="Corners (px)" aside="arrow keys nudge">
+          <Section title="Corners" aside="px" collapsible defaultOpen={false} storageKey={sectionKey("frame", "Corners")}>
+            <p className="fs-hint">Drag a corner, or select one and nudge it with the arrow keys; Tab moves to the next.</p>
             <table className="fs-corners">
               <thead>
                 <tr><th /><th>X</th><th>Y</th></tr>
@@ -473,15 +476,7 @@ export default function FrameStep() {
                     {([0, 1] as const).map((axis) => (
                       <td key={axis}>
                         {frame && ready ? (
-                          <NumberField
-                            label={`${name} ${axis === 0 ? "X" : "Y"}`}
-                            value={px[i][axis]}
-                            min={0}
-                            max={axis === 0 ? frame.width : frame.height}
-                            step={1}
-                            decimals={0}
-                            onCommit={(v) => typeCorner(i, axis, v)}
-                          />
+                          px[i][axis]
                         ) : (
                           <span className="dim">—</span>
                         )}
@@ -564,11 +559,12 @@ export default function FrameStep() {
       />
       <StatusBar
         left={[
-          `${ZOOMS.find((z) => z.value === zoom)!.label} · ${frame ? `${frame.width} × ${frame.height}` : "—"} px`,
+          `${zoom === "fit" ? `Fit${fit === null ? "" : ` · ${percent(fit)}`}` : percent(zoom)} · ${frame ? `${frame.width} × ${frame.height}` : "—"} px`,
           corner !== null ? `Corner ${CORNERS[corner]} selected` : "No corner selected",
         ]}
         right={["Tab next corner", "arrows 1 px · ⇧ 10 px", "Esc clear corner", "↵ confirm"]}
       />
+      {details.dialog}
     </div>
   );
 }

@@ -1,25 +1,22 @@
 :root {
-  --red: #ff4a2a;
-  --ink: #f1ddd3;
-  --dim: #b3776a;
-  --deep: #7d4a40;
-  --line: #3a1710;
-  --paper: #f4ecdf;
-  --bg: #0d0706;
-  --pan: #120908;
-  --well: #060303;
-  --stage-a: #262626;
-  --stage-b: #141414;
+  --bg: #0d0d0d;
+  --pan: #111111;
+  --well: #000000;
+  --raise: #262626;
+  --line: #2c2c2c;
+  --stage-a: #222222;
+  --stage-b: #222222;
+  --ink: #e9e1d8;
+  --dim: #8b8178;
+  --red: #ff3b1f;
+  --amber: #d99a3c;
   --ok: #5fd67a;
-  --warn: #ffc24a;
+  --paper: #f4ecdf;
   --ch-r: #ff6a6a;
   --ch-g: #5fd67a;
   --ch-b: #6aa2ff;
 
-  --edge: #4a1d15;
-  --hi: #ffd9cc;
-  --sel: #2a100b;
-  --font-serif: "Fraunces", Georgia, serif;
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* One typeface. --font-mono is kept as the name for number text; it is the same family. */
+  --font-mono: var(--font-sans);
 }

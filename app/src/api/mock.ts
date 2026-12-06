@@ -1,5 +1,6 @@
+import { rollFolderName } from "../lib/rollFolder";
 import type {
-  Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollSummary,
+  Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollInfo, RollSummary,
   ScanMeta, Settings, Stage, Tuning,
 } from "./types";
 
@@ -87,21 +88,26 @@ interface MockState {
 let state: MockState;
 /** Bumped by resetMock so that jobs started before a reset stop quietly. */
 let generation = 0;
+/** The frame whose full-resolution data is loaded (the backend caches one). */
+let fullFrame: Id | null = null;
 
 function makeRoll(
   id: Id, name: string, film_stock: string, created_at: string, firstFrame: number, count: number, sessionStart: string,
 ): Roll {
   const frames = Array.from({ length: count }, (_, i) => makeFrame(`f${firstFrame + i}`, fileNameOf(i + 1), scanMeta(sessionStart, i)));
-  return { id, kind: "roll", name, film_stock, created_at, adjust: zeroAdjust(), frames };
+  return { id, kind: "roll", name, film_stock, iso: null, shot_on: null, dev_notes: "", created_at, adjust: zeroAdjust(), frames };
 }
 
 export function resetMock(): void {
   generation++;
+  fullFrame = null;
   // Oldest first: listRolls shows the newest roll first.
   const portra = makeRoll("roll-2", "Lisbon", "Kodak Portra 400", "2026-11-20T09:14:00Z", 12, 36, "2026-11-20T09:00:00Z");
   portra.frames.slice(0, 5).forEach((f, i) => (f.adjust = { ...zeroAdjust(), exposure: 0.25 * (i + 1), temperature: 6 }));
   portra.frames.slice(0, 12).forEach((f) => (f.exported_at = "2026-11-21T18:40:00Z"));
+  Object.assign(portra, { iso: 400, shot_on: "2026-11-02", dev_notes: "Lab: Carmencita, standard C-41, scanned at home" });
   const hp5 = makeRoll("roll-3", "Harbor Walk", "Ilford HP5 Plus", "2026-12-01T16:30:00Z", 48, 14, "2026-12-01T16:20:00Z");
+  Object.assign(hp5, { iso: 800, shot_on: "2026-11-28", dev_notes: "Pushed one stop, Ilfotec DD-X 1+4, 9 min at 20 C" });
   for (const i of [11, 12, 13]) hp5.frames[i] = pendingFrame(hp5.frames[i].id, hp5.frames[i].file_name);
   const gold = makeRoll("roll-1", "Gold 200 Test", "Kodak Gold 200", "2026-12-05T12:00:00Z", 1, 11, "2026-12-05T11:40:00Z");
   gold.frames[2].geometry.status = "needs_review";
@@ -111,7 +117,7 @@ export function resetMock(): void {
       portra,
       hp5,
       gold,
-      { id: "loose", kind: "loose", name: "Loose Frames", film_stock: "", created_at: "2026-12-05T12:00:00Z", adjust: zeroAdjust(), frames: [] },
+      { id: "loose", kind: "loose", name: "Loose Frames", film_stock: "", iso: null, shot_on: null, dev_notes: "", created_at: "2026-12-05T12:00:00Z", adjust: zeroAdjust(), frames: [] },
     ],
     tuning: { clip_rule: "offset", edge_percentile: 0.1 },
     libraryRoot: LIBRARY_ROOT,
@@ -152,6 +158,7 @@ const summary = (r: Roll): RollSummary => {
     disk_bytes: r.frames.reduce((sum, f) => sum + (f.meta?.file_bytes ?? 0), 0),
     cover_frame_ids: r.frames.filter((f) => !isPending(f)).slice(0, 3).map((f) => f.id),
     scanned_at: taken[0] ?? r.created_at,
+    iso: r.iso, shot_on: r.shot_on, dev_notes: r.dev_notes,
   };
 };
 
@@ -162,6 +169,38 @@ const settings = (): Settings => ({
 });
 
 const jpeg = () => new Blob([ONE_PIXEL_JPEG], { type: "image/jpeg" });
+
+/** How long the first full-resolution view of a frame takes; none under test. */
+const FULL_LOAD_MS = import.meta.env.MODE === "test" ? 0 : 1500;
+const PROXY_LONG_EDGE = 1600;
+
+/**
+ * A synthetic picture of the region `rect` of a `w` x `h` frame, as an SVG `outW` x `outH`: soft
+ * shapes, a coarse grid and fine lines one tenth of a percent apart, so zoom placement and the
+ * difference between proxy (blurred to its 1600 px) and full quality can be seen in a browser.
+ */
+function picture(w: number, h: number, rect: [number, number, number, number], outW: number, outH: number, opts: { proxy: boolean; negative: boolean; scan?: boolean }): Blob {
+  const vb = [rect[0] * w, rect[1] * h, rect[2] * w, rect[3] * h].map((v) => v.toFixed(2)).join(" ");
+  const blur = opts.proxy ? ((Math.max(w, h) / PROXY_LONG_EDGE) * 0.6).toFixed(2) : "0";
+  const sky = opts.negative ? ["#c98a5c", "#8a5a3a"] : ["#7fa6c9", "#e9d3a8"];
+  const ground = opts.negative ? "#6b4b3a" : "#4b6b3a";
+  const lines: string[] = [];
+  for (let i = 1; i < 24; i++) lines.push(`<line x1="${(i * w) / 24}" y1="0" x2="${(i * w) / 24}" y2="${h}"/>`);
+  for (let i = 1; i < 16; i++) lines.push(`<line x1="0" y1="${(i * h) / 16}" x2="${w}" y2="${(i * h) / 16}"/>`);
+  const fine: string[] = [];
+  for (let i = 0; i < 60; i++) fine.push(`<line x1="${w * 0.45 + i * w * 0.001}" y1="${h * 0.45}" x2="${w * 0.45 + i * w * 0.001}" y2="${h * 0.55}"/>`);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="${vb}" preserveAspectRatio="none">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
+<filter id="b" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${blur}"/></filter></defs>
+<g filter="${opts.proxy ? "url(#b)" : "none"}">
+<rect width="${w}" height="${h}" fill="${opts.scan ? "#d9a27a" : "url(#g)"}"/>
+<path d="M0 ${h * 0.7} Q ${w * 0.3} ${h * 0.55} ${w * 0.6} ${h * 0.68} T ${w} ${h * 0.62} V ${h} H 0 Z" fill="${ground}"/>
+<circle cx="${w * 0.72}" cy="${h * 0.28}" r="${h * 0.09}" fill="${opts.negative ? "#3a2a6a" : "#f6e7b0"}"/>
+<g stroke="rgba(0,0,0,.25)" stroke-width="${w / 2000}">${lines.join("")}</g>
+<g stroke="#222" stroke-width="${w / 4000}">${fine.join("")}</g>
+</g></svg>`;
+  return new Blob([svg], { type: "image/svg+xml" });
+}
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const stem = (name: string) => name.replace(/\.[^.]*$/, "");
 
@@ -226,6 +265,22 @@ function histogram(center: number, spread: number): number[] {
   return Array.from({ length: 256 }, (_, i) => Math.round(4000 * Math.exp(-(((i - center) / spread) ** 2)) + 3));
 }
 
+/** The library's label rules: the same checks and messages as `fng_library`. */
+function checkInfo(info: RollInfo): RollInfo {
+  const name = info.name.trim();
+  if (name === "") throw new Error("Roll title is required");
+  if (info.iso !== null && !(Number.isInteger(info.iso) && info.iso >= 1 && info.iso <= 102400)) {
+    throw new Error("ISO must be between 1 and 102400");
+  }
+  const shot = info.shot_on?.trim() || null;
+  const day = shot === null ? null : new Date(`${shot}T00:00:00Z`);
+  if (day !== null && !(/^\d{4}-\d{2}-\d{2}$/.test(shot!) && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(shot!))) {
+    throw new Error("Date shot must be a date (YYYY-MM-DD)");
+  }
+  if ([...info.dev_notes].length > 4000) throw new Error("Development notes can be at most 4000 characters");
+  return { name, film_stock: info.film_stock.trim(), iso: info.iso, shot_on: shot, dev_notes: info.dev_notes };
+}
+
 export const mockApi: Api = {
   async listRolls() {
     const loose = state.rolls.filter((r) => r.kind === "loose" && r.frames.length > 0);
@@ -235,17 +290,17 @@ export const mockApi: Api = {
   async getRoll(rollId) {
     return clone(findRoll(rollId));
   },
-  async renameRoll(rollId, name, filmStock) {
+  async setRollInfo(rollId, info) {
     const roll = findRoll(rollId);
-    roll.name = name;
-    roll.film_stock = filmStock;
+    if (roll.kind === "loose") throw new Error("Loose Frames have no roll details");
+    Object.assign(roll, checkInfo(info));
     return clone(roll);
   },
   async pickImportPaths() {
     return [];
   },
   async pickFolder() {
-    return null;
+    return "/Users/me/Desktop/Scans";
   },
   async revealPath() {},
   async importFiles(paths, target: ImportTarget, onProgress): Promise<ImportOutcome> {
@@ -256,7 +311,8 @@ export const mockApi: Api = {
       roll = findRoll("loose");
     } else {
       roll = {
-        id: `roll-${state.nextRoll++}`, kind: "roll", name: target.name, film_stock: target.film_stock,
+        id: `roll-${state.nextRoll++}`, kind: "roll",
+        ...checkInfo({ ...target, name: target.name.trim() === "" ? "Untitled Roll" : target.name }),
         created_at: new Date().toISOString(), adjust: zeroAdjust(), frames: [],
       };
       state.rolls.push(roll);
@@ -292,8 +348,9 @@ export const mockApi: Api = {
     state.cancel[job] = true;
   },
   async getScanPreview(rollId, frameId) {
-    findFrame(rollId, frameId);
-    return jpeg();
+    const f = findFrame(rollId, frameId);
+    const k = PROXY_LONG_EDGE / Math.max(f.width, f.height, 1);
+    return picture(f.width, f.height, [0, 0, 1, 1], Math.round(f.width * k), Math.round(f.height * k), { proxy: false, negative: true, scan: true });
   },
   async setGeometry(rollId, frameId, geometry) {
     findFrame(rollId, frameId).geometry = clone(geometry);
@@ -319,9 +376,16 @@ export const mockApi: Api = {
     findFrame(rollId, frameId);
     return jpeg();
   },
-  async renderView(rollId, frameId) {
-    findFrame(rollId, frameId);
-    return jpeg();
+  async renderView(rollId, frameId, view) {
+    // As the backend: "proxy" is instant and soft past its 1600 px; "full" loads the frame's
+    // full-resolution data first (one frame is kept), then is sharp at any zoom.
+    const frame = findFrame(rollId, frameId);
+    if (view.source === "full" && fullFrame !== frameId) {
+      if (FULL_LOAD_MS > 0) await new Promise((r) => setTimeout(r, FULL_LOAD_MS));
+      fullFrame = frameId;
+    }
+    const [w, h] = frameSize(frame, frame.geometry);
+    return picture(w, h, view.rect, view.out_width, view.out_height, { proxy: view.source === "proxy", negative: view.mode === "negative" });
   },
   async probePixel(rollId, frameId, x, y) {
     const frame = findFrame(rollId, frameId);
@@ -341,13 +405,21 @@ export const mockApi: Api = {
   async getFrameSize(rollId, frameId, geometry) {
     return frameSize(findFrame(rollId, frameId), geometry);
   },
-  async getAnalysis(rollId, frameId): Promise<AnalysisView> {
-    findFrame(rollId, frameId);
+  async getAnalysis(rollId, frameId, override): Promise<AnalysisView> {
+    const frame = findFrame(rollId, frameId);
+    const rollAdjust = override?.roll_adjust ?? findRoll(rollId).adjust;
+    const frameAdjust = override?.frame_adjust ?? frame.adjust;
+    // The shown points follow the trims (roll + frame, clamped), as the engine's do.
+    const trim = (field: "black_trim" | "white_trim", c: number) =>
+      Math.min(0.2, Math.max(-0.2, rollAdjust[field][c] + frameAdjust[field][c]));
     const lo = [0.2, 0.25, 0.3];
     const hi = [0.9, 0.75, 0.7];
     return {
       hist: [histogram(170, 40), histogram(130, 36), histogram(100, 32)],
-      lo, hi, black: [...lo], white: [...hi], auto_black: [...lo], auto_white: [...hi],
+      lo, hi,
+      black: lo.map((v, c) => v + trim("black_trim", c)),
+      white: hi.map((v, c) => v + trim("white_trim", c)),
+      auto_black: [...lo], auto_white: [...hi],
       clip_low: [0.4, 0.2, 0.1], clip_high: [0.3, 1.1, 2.6],
     };
   },
@@ -392,7 +464,7 @@ export const mockApi: Api = {
     });
     return { files: frames.length, bytes: frames.reduce((s, f) => s + f.bytes, 0), free_bytes: 412_000_000_000, frames };
   },
-  async exportFrames(rollId, frameIds, preset, destDir, onProgress) {
+  async exportFrames(rollId, frameIds, preset, destDir, rollFolder, onProgress) {
     const gen = generation;
     state.cancel.export = false;
     const roll = findRoll(rollId);
@@ -417,7 +489,7 @@ export const mockApi: Api = {
       frame.exported_at = new Date().toISOString();
       onProgress(emit(frame, "done", files.length, files.length / total, Date.now() - t0));
     }
-    const dest_dir = destDir ?? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}`;
+    const dest_dir = destDir === null ? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}` : rollFolder ? `${destDir}/${rollFolderName(roll.name)}` : destDir;
     return { dest_dir, files, canceled };
   },
 };
