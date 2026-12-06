@@ -5,7 +5,8 @@ use app_lib::pipeline::*;
 use app_lib::state::*;
 use fng_engine::decode::decode_file;
 use fng_engine::warp::{extract_frame, Interp};
-use fng_engine::{builtin_presets, Adjust, ClipRule, ExportFormat, ExportPreset, FrameStatus, Tuning};
+use fng_engine::{builtin_presets, Adjust, ClipRule, ExportFormat, ExportPreset, FrameStatus, Orientation, Tuning};
+use fng_orient::Verdict;
 use fng_library::{ImportTarget, Settings};
 
 fn hash(x: i64, y: i64) -> f64 {
@@ -57,7 +58,9 @@ fn setup() -> Env {
     for s in &sources {
         write_scan(s);
     }
-    let state = AppState::new(settings_path).unwrap();
+    let mut state = AppState::new(settings_path).unwrap();
+    // A fixed upright verdict, so the orientation model is never loaded here.
+    state.judge = |_, _, _| Ok(Verdict { turn: 0, confidence: 0.9 });
     Env { dir, state, sources }
 }
 
@@ -280,6 +283,7 @@ fn apply_geometry_to_roll_copies_and_confirms() {
         assert_eq!(f.geometry.straighten, 1.5);
         assert_eq!(f.geometry.status, FrameStatus::Confirmed);
     }
+    assert!(roll.frames[1..].iter().all(|f| f.geometry.orientation == Orientation::Manual));
     assert_eq!(get_roll(&env.state, &rid).unwrap(), roll);
 }
 
@@ -658,4 +662,124 @@ fn set_roll_info_updates_roll_and_summary_and_refuses_bad_labels() {
     let bad_date = fng_library::RollInfo { shot_on: Some("tomorrow".into()), ..info };
     assert!(set_roll_info(&env.state, &rid, &bad_date).is_err());
     assert_eq!(get_roll(&env.state, &rid).unwrap().name, "Harbor");
+}
+
+fn orientations(roll: &fng_library::Roll) -> Vec<(u16, Orientation)> {
+    roll.frames.iter().map(|f| (f.geometry.rotation, f.geometry.orientation)).collect()
+}
+
+#[test]
+fn import_confident_verdict_turns_the_frame() {
+    let mut env = setup();
+    env.state.judge = |_, _, _| Ok(Verdict { turn: 90, confidence: 0.9 });
+    let r = roll_t(&env);
+    assert_eq!(orientations(&r.roll), vec![(90, Orientation::Auto); 2]);
+    assert_eq!(orientations(&roll_json(&env)), vec![(90, Orientation::Auto); 2]);
+    // The preview shows the turned frame: the 600 x 400 scan's frame comes out taller than wide.
+    let img = decode_jpeg(&render_frame(&env.state, &r.roll.id, &r.roll.frames[0].id, 1600, None).unwrap());
+    assert!(img.height() > img.width(), "{} x {}", img.width(), img.height());
+}
+
+#[test]
+fn import_unsure_verdict_or_error_leaves_the_frame_as_scanned() {
+    let mut env = setup();
+    env.state.judge = |_, _, _| Ok(Verdict { turn: 180, confidence: 0.5 });
+    assert_eq!(orientations(&roll_t(&env).roll), vec![(0, Orientation::Unsure); 2]);
+
+    let mut env = setup();
+    env.state.judge = |_, _, _| Err("no model".to_string());
+    let r = roll_t(&env);
+    assert_eq!(orientations(&r.roll), vec![(0, Orientation::Unsure); 2]);
+    assert!(r.skipped.is_empty());
+}
+
+#[test]
+fn judge_sees_the_positive_at_most_768_px() {
+    let mut env = setup();
+    env.state.judge = |rgb, w, h| {
+        assert_eq!(rgb.len(), (w * h * 3) as usize);
+        assert!(w.max(h) <= 768 && w > h, "{w} x {h}");
+        Ok(Verdict { turn: 0, confidence: 0.9 })
+    };
+    assert_eq!(orientations(&roll_t(&env).roll), vec![(0, Orientation::Auto); 2]);
+}
+
+#[test]
+fn auto_rotate_roll_skips_manual_and_changes_unsure() {
+    let mut env = setup();
+    env.state.judge = |_, _, _| Ok(Verdict { turn: 0, confidence: 0.4 });
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let mut manual = r.roll.frames[0].geometry.clone();
+    manual.rotation = 180;
+    manual.orientation = Orientation::Manual;
+    set_geometry(&env.state, &rid, &r.roll.frames[0].id, manual).unwrap();
+
+    env.state.judge = |_, _, _| Ok(Verdict { turn: 270, confidence: 0.95 });
+    let roll = auto_rotate_roll(&env.state, &rid).unwrap();
+    assert_eq!(orientations(&roll), vec![(180, Orientation::Manual), (270, Orientation::Auto)]);
+    assert_eq!(get_roll(&env.state, &rid).unwrap(), roll);
+
+    // Unsure again: the frame keeps its turn and shows the mark.
+    env.state.judge = |_, _, _| Ok(Verdict { turn: 90, confidence: 0.6 });
+    let roll = auto_rotate_roll(&env.state, &rid).unwrap();
+    assert_eq!(orientations(&roll), vec![(180, Orientation::Manual), (270, Orientation::Unsure)]);
+}
+
+#[test]
+fn auto_rotate_roll_judges_with_flips_and_no_rotation() {
+    let mut env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let mut g = r.roll.frames[1].geometry.clone();
+    g.rotation = 90;
+    g.flip_h = true;
+    g.orientation = Orientation::Unsure;
+    set_geometry(&env.state, &rid, &r.roll.frames[1].id, g).unwrap();
+    // The 600 x 400 scan's frame is wider than tall only when the stored rotation is left out.
+    env.state.judge = |_, w, h| Ok(Verdict { turn: if w > h { 0 } else { 90 }, confidence: 0.9 });
+    let roll = auto_rotate_roll(&env.state, &rid).unwrap();
+    assert_eq!(orientations(&roll), vec![(0, Orientation::Auto); 2]);
+    assert!(roll.frames[1].geometry.flip_h);
+}
+
+#[test]
+fn auto_rotate_roll_is_refused_during_an_import_or_export() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let during = std::sync::Mutex::new(None);
+    import_pipeline(&env.state, &env.sources[..1], &target_t(), |_| {
+        let mut d = during.lock().unwrap();
+        if d.is_none() {
+            *d = Some(auto_rotate_roll(&env.state, &rid).map(|_| ()));
+        }
+    })
+    .unwrap();
+    assert_eq!(during.into_inner().unwrap().unwrap().unwrap_err(), "An import is already running");
+
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let during = std::sync::Mutex::new(None);
+    export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, false, |_| {
+        let mut d = during.lock().unwrap();
+        if d.is_none() {
+            *d = Some(auto_rotate_roll(&env.state, &rid).map(|_| ()));
+        }
+    })
+    .unwrap();
+    assert_eq!(during.into_inner().unwrap().unwrap().unwrap_err(), "An export is running");
+    assert!(auto_rotate_roll(&env.state, &rid).is_ok());
+}
+
+#[test]
+fn redetect_keeps_rotation_and_orientation() {
+    let env = setup();
+    let r = roll_t(&env);
+    let (rid, fid) = (r.roll.id.clone(), r.roll.frames[0].id.clone());
+    let mut g = r.roll.frames[0].geometry.clone();
+    g.rotation = 270;
+    g.orientation = Orientation::Manual;
+    set_geometry(&env.state, &rid, &fid, g).unwrap();
+    let after = redetect_frame(&env.state, &rid, &fid).unwrap();
+    assert_eq!((after.rotation, after.orientation), (270, Orientation::Manual));
 }

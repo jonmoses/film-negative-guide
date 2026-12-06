@@ -25,6 +25,7 @@ pub fn run() {
             commands::set_geometry,
             commands::apply_geometry_to_roll,
             commands::redetect_frame,
+            commands::auto_rotate_roll,
             commands::set_roll_adjust,
             commands::set_frame_adjust,
             commands::render_preview,

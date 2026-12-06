@@ -161,6 +161,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Build the Lightroom helper (no LibRaw)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build -p fng-lr --release --target-dir target/lr
+          python .github/scripts/make_scan.py "$env:RUNNER_TEMP\lr-scan.png"
+          & target\lr\release\fng-lr.exe analyze "$env:RUNNER_TEMP\lr-scan.png" --json
+          if ($LASTEXITCODE -ne 0) { throw "fng-lr failed" }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: fng-lr-windows-x64
+          path: target/lr/release/fng-lr.exe
+          if-no-files-found: error
+          retention-days: 14
+
   macos:
     runs-on: macos-latest
     timeout-minutes: 60

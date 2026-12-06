@@ -5,6 +5,10 @@
 use std::env;
 
 fn main() {
+    // Without the `raw` feature nothing is compiled or linked: no shim, no LibRaw.
+    if std::env::var_os("CARGO_FEATURE_RAW").is_none() {
+        return;
+    }
     println!("cargo:rerun-if-changed=src/raw_shim.cpp");
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();

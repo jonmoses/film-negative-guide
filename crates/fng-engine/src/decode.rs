@@ -1,8 +1,12 @@
 //! Decoding RAW and raster scans, and proxies.
 
-use std::os::raw::{c_char, c_int};
+#[cfg(feature = "raw")]
+use std::os::raw::c_int;
+use std::os::raw::c_char;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
+#[cfg(feature = "raw")]
+use std::sync::MutexGuard;
 
 use image::imageops::{self, FilterType};
 use image::{ImageBuffer, Rgb};
@@ -42,6 +46,7 @@ pub struct ScanInfo {
 /// Only one LibRaw call runs at a time in the process.
 pub static RAW_GATE: Mutex<()> = Mutex::new(());
 
+#[cfg(feature = "raw")]
 fn raw_gate() -> MutexGuard<'static, ()> {
     RAW_GATE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -128,6 +133,7 @@ fn rfc3339_utc(secs: i64) -> String {
     )
 }
 
+#[cfg(feature = "raw")]
 #[repr(C)]
 struct FngRawImage {
     data: *mut u16,
@@ -152,11 +158,12 @@ struct FngRawInfo {
 }
 
 /// The shim's path character: UTF-16 `wchar_t` on Windows, UTF-8 bytes elsewhere.
-#[cfg(windows)]
+#[cfg(all(feature = "raw", windows))]
 type PathChar = u16;
-#[cfg(not(windows))]
+#[cfg(all(feature = "raw", not(windows)))]
 type PathChar = c_char;
 
+#[cfg(feature = "raw")]
 extern "C" {
     fn fng_raw_decode(path: *const PathChar, half: c_int) -> FngRawImage;
     fn fng_raw_info(path: *const PathChar) -> FngRawInfo;
@@ -164,7 +171,7 @@ extern "C" {
 }
 
 /// The path as LibRaw opens it, nul-terminated.
-#[cfg(not(windows))]
+#[cfg(all(feature = "raw", not(windows)))]
 fn c_path(path: &Path) -> Result<Vec<PathChar>, EngineError> {
     use std::os::unix::ffi::OsStrExt;
     let bytes = path.as_os_str().as_bytes();
@@ -176,7 +183,7 @@ fn c_path(path: &Path) -> Result<Vec<PathChar>, EngineError> {
 
 /// The path as LibRaw opens it, nul-terminated UTF-16. An existing file is canonicalized to its
 /// `\\?\` form, so paths past the 260-character limit open too.
-#[cfg(windows)]
+#[cfg(all(feature = "raw", windows))]
 fn c_path(path: &Path) -> Result<Vec<PathChar>, EngineError> {
     use std::os::windows::ffi::OsStrExt;
     let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -188,8 +195,10 @@ fn c_path(path: &Path) -> Result<Vec<PathChar>, EngineError> {
 }
 
 /// LibRaw's `LIBRAW_IO_ERROR`: the file could not be opened or read.
+#[cfg(feature = "raw")]
 const LIBRAW_IO_ERROR: i32 = -100_009;
 
+#[cfg(feature = "raw")]
 fn libraw_error(path: &Path, code: i32) -> EngineError {
     if code == LIBRAW_IO_ERROR {
         EngineError::Decode(format!("LibRaw could not open {} (LibRaw error {code})", path.display()))
@@ -198,6 +207,7 @@ fn libraw_error(path: &Path, code: i32) -> EngineError {
     }
 }
 
+#[cfg(feature = "raw")]
 fn raw_info(path: &Path) -> Result<FngRawInfo, EngineError> {
     let c_path = c_path(path)?;
     let info = {
@@ -211,6 +221,7 @@ fn raw_info(path: &Path) -> Result<FngRawInfo, EngineError> {
     Ok(info)
 }
 
+#[cfg(feature = "raw")]
 fn decode_raw(path: &Path, size: RawSize) -> Result<Image16, EngineError> {
     let c_path = c_path(path)?;
     let half = c_int::from(size == RawSize::Half);
@@ -230,6 +241,18 @@ fn decode_raw(path: &Path, size: RawSize) -> Result<Image16, EngineError> {
     let data = unsafe { std::slice::from_raw_parts(raw.data, n) }.to_vec();
     unsafe { fng_raw_free(raw.data) };
     Ok(Image16 { width: raw.width, height: raw.height, data })
+}
+
+/// Built without the `raw` feature: RAW files are not supported.
+#[cfg(not(feature = "raw"))]
+fn raw_info(path: &Path) -> Result<FngRawInfo, EngineError> {
+    Err(EngineError::Unsupported(extension(path)))
+}
+
+/// Built without the `raw` feature: RAW files are not supported.
+#[cfg(not(feature = "raw"))]
+fn decode_raw(path: &Path, _size: RawSize) -> Result<Image16, EngineError> {
+    Err(EngineError::Unsupported(extension(path)))
 }
 
 fn to_buffer(img: &Image16) -> ImageBuffer<Rgb<u16>, Vec<u16>> {
@@ -311,6 +334,17 @@ mod tests {
         assert_eq!((img.width, img.height, img.data.len()), (20, 10, 600));
     }
 
+    #[cfg(not(feature = "raw"))]
+    #[test]
+    fn decode_raw_unsupported_without_feature() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.RAF");
+        std::fs::write(&path, "not an image").unwrap();
+        assert!(matches!(decode_file(&path), Err(EngineError::Unsupported(e)) if e == "raf"));
+        assert!(matches!(scan_info(&path), Err(EngineError::Unsupported(_))));
+    }
+
+    #[cfg(feature = "raw")]
     #[test]
     fn decode_errors() {
         match decode_file(Path::new("x.txt")) {
@@ -359,6 +393,7 @@ mod tests {
         assert_eq!(decode_file_sized(&path, RawSize::Half).unwrap(), decode_file(&path).unwrap());
     }
 
+    #[cfg(feature = "raw")]
     #[test]
     fn decode_scan_info_bad_raw() {
         let dir = tempfile::tempdir().unwrap();
@@ -424,6 +459,7 @@ mod tests {
         assert_eq!(rfc3339_utc(1_764_934_245), "2025-12-05T11:30:45Z");
     }
 
+    #[cfg(feature = "raw")]
     fn sample_raws() -> Vec<std::path::PathBuf> {
         let dir = std::env::var("FNG_SAMPLES").expect("FNG_SAMPLES");
         let mut raws: Vec<_> = std::fs::read_dir(&dir)
@@ -435,6 +471,7 @@ mod tests {
         raws
     }
 
+    #[cfg(feature = "raw")]
     #[test]
     #[ignore]
     fn decode_real_raw_scan_info_and_half() {
@@ -473,6 +510,7 @@ mod tests {
         assert!(info.meta.iso.is_some());
     }
 
+    #[cfg(feature = "raw")]
     #[test]
     #[ignore]
     fn decode_real_raw_half_four_threads() {
@@ -491,6 +529,7 @@ mod tests {
         assert!(elapsed.as_secs_f64() < 12.0, "{elapsed:?}");
     }
 
+    #[cfg(feature = "raw")]
     #[test]
     #[ignore]
     fn decodes_real_raw() {

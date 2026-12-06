@@ -86,6 +86,11 @@ pub async fn redetect_frame(app: AppHandle, roll_id: String, frame_id: String) -
 }
 
 #[tauri::command]
+pub async fn auto_rotate_roll(app: AppHandle, roll_id: String) -> Result<Roll, String> {
+    blocking(app, move |st, _| pipeline::auto_rotate_roll(st, &roll_id)).await
+}
+
+#[tauri::command]
 pub async fn set_roll_adjust(app: AppHandle, roll_id: String, adjust: Adjust) -> Result<(), String> {
     blocking(app, move |st, _| pipeline::set_roll_adjust(st, &roll_id, adjust)).await
 }

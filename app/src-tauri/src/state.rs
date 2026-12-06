@@ -8,6 +8,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use fng_engine::analyze::Analysis;
 use fng_engine::{builtin_presets, ExportPreset, Geometry, Image16, Tuning};
 use fng_library::{Library, Settings};
+use fng_orient::{Orienter, Verdict};
+
+/// Judges which way up an 8-bit RGB picture (`rgb`, `width`, `height`) is. The app uses the
+/// model (`model_judge`); tests put in a stub so they never load it.
+pub type Judge = fn(&[u8], u32, u32) -> Result<Verdict, String>;
+
+/// The orientation model, loaded on first use.
+pub fn model_judge(rgb: &[u8], width: u32, height: u32) -> Result<Verdict, String> {
+    Orienter::shared()?.judge(rgb, width, height)
+}
 
 /// The cache holds at most this many frames; it is cleared when full.
 pub const CACHE_LIMIT: usize = 64;
@@ -55,6 +65,8 @@ pub struct AppState {
     pub export_running: AtomicBool,
     /// Held across the check, decode and store of a Full frame, so concurrent requests share one decode.
     pub full_decode: Mutex<()>,
+    /// Judges a frame's upright turn at import and for "Auto-rotate roll".
+    pub judge: Judge,
 }
 
 /// Holds a job's running flag and releases it when dropped.
@@ -109,6 +121,7 @@ impl AppState {
             import_running: AtomicBool::new(false),
             export_running: AtomicBool::new(false),
             full_decode: Mutex::new(()),
+            judge: model_judge,
         })
     }
 

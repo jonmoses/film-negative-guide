@@ -10,7 +10,8 @@ use fng_engine::decode::{decode_file_sized, is_supported, make_proxy, RawSize};
 use fng_engine::export::{resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::{detect_frame, Detection};
 use fng_engine::warp::{extract_frame, Interp};
-use fng_engine::{Adjust, ClipRule, EngineError, FrameStatus, Geometry, Image16, Tuning};
+use fng_engine::{Adjust, ClipRule, EngineError, FrameStatus, Geometry, Image16, Orientation, Tuning};
+use fng_orient::Orienter;
 
 #[derive(Parser)]
 #[command(name = "fng", about = "Film Negative Guide command-line tool")]
@@ -59,6 +60,12 @@ enum Command {
         #[arg(long, value_enum, default_value_t = Rule::Offset)]
         rule: Rule,
     },
+    /// Judge which way up each picture is: prints `<file> <turn> <confidence>` per image,
+    /// where turn is the clockwise turn (0, 90, 180, 270) that makes it upright.
+    Orient {
+        #[arg(required = true)]
+        images: Vec<PathBuf>,
+    },
 }
 
 /// The scan's proxy, its detection and, with `full_output`, the positive at full size.
@@ -85,6 +92,7 @@ fn process(
         confidence: det.confidence,
         straighten: 0.0,
         flip_v: false,
+        orientation: Orientation::Unset,
     };
     let analysis = analyze_inner(&extract_frame(&proxy, &geom, Interp::Bilinear, None), 0.1);
     let adjust = Adjust { vividness, ..Adjust::default() };
@@ -221,6 +229,27 @@ fn run(cli: Cli) -> Result<(), String> {
                 eprintln!("contact.jpg: {e}");
             }
             println!("{} files, {auto} auto, {review} needs_review", auto + review);
+        }
+        Command::Orient { images } => {
+            let orienter = Orienter::shared()?;
+            let mut failed = 0;
+            for path in &images {
+                let judged = image::open(path).map_err(|e| e.to_string()).and_then(|img| {
+                    let rgb = img.into_rgb8();
+                    let (w, h) = rgb.dimensions();
+                    orienter.judge(rgb.as_raw(), w, h)
+                });
+                match judged {
+                    Ok(v) => println!("{} {} {:.3}", file_name(path), v.turn, v.confidence),
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("{}: {e}", file_name(path));
+                    }
+                }
+            }
+            if failed > 0 {
+                return Err(format!("{failed} of {} images could not be judged", images.len()));
+            }
         }
     }
     Ok(())

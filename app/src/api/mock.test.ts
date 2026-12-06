@@ -130,4 +130,27 @@ describe("mockApi", () => {
     await expect(mockApi.setRollInfo("loose", info)).rejects.toThrow();
     expect((await mockApi.getRoll("roll-3")).name).toBe("Harbor");
   });
+  it("auto-rotates every processed frame except manual ones, and refuses during an import", async () => {
+    vi.useRealTimers();
+    const before = await mockApi.getRoll("roll-1");
+    expect(before.frames.filter((f) => f.geometry.orientation === "unsure").map((f) => f.id)).toEqual(["f5", "f10"]);
+    await mockApi.setGeometry("roll-1", "f10", { ...before.frames[9].geometry, rotation: 90, orientation: "manual" });
+    const roll = await mockApi.autoRotateRoll("roll-1");
+    expect(roll.frames[9].geometry).toMatchObject({ rotation: 90, orientation: "manual" });
+    expect(roll.frames[4].geometry.orientation).toBe("auto");
+    expect(roll.frames[2].geometry.orientation).toBe("unsure");
+    const run = mockApi.importFiles(["/a.raf"], { kind: "loose" }, () => {});
+    await expect(mockApi.autoRotateRoll("roll-1")).rejects.toThrow("An import is already running");
+    await run;
+    await expect(mockApi.autoRotateRoll("roll-1")).resolves.toBeTruthy();
+  });
+
+  it("apply geometry to roll makes the targets manual; re-detect keeps rotation and orientation", async () => {
+    vi.useRealTimers();
+    const roll = await mockApi.applyGeometryToRoll("roll-1", "f1");
+    expect(roll.frames.slice(1).every((f) => f.geometry.orientation === "manual")).toBe(true);
+    await mockApi.setGeometry("roll-1", "f2", { ...roll.frames[1].geometry, rotation: 270 });
+    const g = await mockApi.redetectFrame("roll-1", "f2");
+    expect([g.rotation, g.orientation]).toEqual([270, "manual"]);
+  });
 });

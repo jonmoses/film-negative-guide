@@ -38,6 +38,7 @@ const defaultGeometry = (): Geometry => ({
   confidence: 0.9,
   straighten: 0,
   flip_v: false,
+  orientation: "auto",
 });
 
 const pendingGeometry = (): Geometry => ({
@@ -49,6 +50,7 @@ const pendingGeometry = (): Geometry => ({
   confidence: 0,
   straighten: 0,
   flip_v: false,
+  orientation: "unset",
 });
 
 /** Camera details for the n-th scan of a session that started at `start`. */
@@ -86,6 +88,8 @@ interface MockState {
 }
 
 let state: MockState;
+/** Set while a mock import or export runs. */
+const running: Record<Job, boolean> = { import: false, export: false };
 /** Bumped by resetMock so that jobs started before a reset stop quietly. */
 let generation = 0;
 /** The frame whose full-resolution data is loaded (the backend caches one). */
@@ -101,6 +105,8 @@ function makeRoll(
 export function resetMock(): void {
   generation++;
   fullFrame = null;
+  running.import = false;
+  running.export = false;
   // Oldest first: listRolls shows the newest roll first.
   const portra = makeRoll("roll-2", "Lisbon", "Kodak Portra 400", "2026-11-20T09:14:00Z", 12, 36, "2026-11-20T09:00:00Z");
   portra.frames.slice(0, 5).forEach((f, i) => (f.adjust = { ...zeroAdjust(), exposure: 0.25 * (i + 1), temperature: 6 }));
@@ -112,6 +118,8 @@ export function resetMock(): void {
   const gold = makeRoll("roll-1", "Gold 200 Test", "Kodak Gold 200", "2026-12-05T12:00:00Z", 1, 11, "2026-12-05T11:40:00Z");
   gold.frames[2].geometry.status = "needs_review";
   gold.frames[7].geometry.status = "needs_review";
+  gold.frames[4].geometry.orientation = "unsure";
+  gold.frames[9].geometry.orientation = "unsure";
   state = {
     rolls: [
       portra,
@@ -224,8 +232,17 @@ function tracker(job: Job, rollId: Id, total: number) {
 function finishFrame(frame: Frame, n: number): void {
   frame.width = SCAN_WIDTH;
   frame.height = SCAN_HEIGHT;
-  frame.geometry = defaultGeometry();
+  frame.geometry = { ...defaultGeometry(), ...judge(frame, 0) };
   frame.meta = scanMeta(new Date().toISOString(), n);
+}
+
+/**
+ * The mock orientation detector: deterministic by frame number. Every seventh frame (f3, f10, ...)
+ * is unsure and keeps `rotation`; the rest are judged upright as scanned.
+ */
+function judge(frame: Frame, rotation: Geometry["rotation"]): Pick<Geometry, "rotation" | "orientation"> {
+  const n = Number(frame.id.replace(/\D/g, ""));
+  return n % 7 === 3 ? { rotation, orientation: "unsure" } : { rotation: 0, orientation: "auto" };
 }
 
 /** Runs reading, edges and color for each frame, one stage per tick, until done or canceled. */
@@ -304,45 +321,55 @@ export const mockApi: Api = {
   },
   async revealPath() {},
   async importFiles(paths, target: ImportTarget, onProgress): Promise<ImportOutcome> {
-    const gen = generation;
-    state.cancel.import = false;
-    let roll: Roll;
-    if (target.kind === "loose") {
-      roll = findRoll("loose");
-    } else {
-      roll = {
-        id: `roll-${state.nextRoll++}`, kind: "roll",
-        ...checkInfo({ ...target, name: target.name.trim() === "" ? "Untitled Roll" : target.name }),
-        created_at: new Date().toISOString(), adjust: zeroAdjust(), frames: [],
-      };
-      state.rolls.push(roll);
+    running.import = true;
+    try {
+      const gen = generation;
+      state.cancel.import = false;
+      let roll: Roll;
+      if (target.kind === "loose") {
+        roll = findRoll("loose");
+      } else {
+        roll = {
+          id: `roll-${state.nextRoll++}`, kind: "roll",
+          ...checkInfo({ ...target, name: target.name.trim() === "" ? "Untitled Roll" : target.name }),
+          created_at: new Date().toISOString(), adjust: zeroAdjust(), frames: [],
+        };
+        state.rolls.push(roll);
+      }
+      const total = paths.length;
+      const emit = tracker("import", roll.id, total);
+      const added: Frame[] = [];
+      let copied = 0;
+      const fraction = (processed: number) => (0.15 * copied + 0.85 * processed) / total;
+      for (const p of paths) {
+        await tick();
+        if (gen !== generation) break;
+        const frame = pendingFrame(`f${state.nextFrame++}`, baseName(p));
+        roll.frames.push(frame);
+        added.push(frame);
+        copied++;
+        // Like the backend: the roll id and frame id are not known until the copy ends.
+        onProgress({ ...emit(frame, "copying", 0, fraction(0)), roll_id: "", frame_id: null });
+      }
+      const { canceled } = await processFrames(added, onProgress, emit, fraction);
+      return { roll: clone(roll), new_frame_ids: added.map((f) => f.id), skipped: [], canceled };
+    } finally {
+      running.import = false;
     }
-    const total = paths.length;
-    const emit = tracker("import", roll.id, total);
-    const added: Frame[] = [];
-    let copied = 0;
-    const fraction = (processed: number) => (0.15 * copied + 0.85 * processed) / total;
-    for (const p of paths) {
-      await tick();
-      if (gen !== generation) break;
-      const frame = pendingFrame(`f${state.nextFrame++}`, baseName(p));
-      roll.frames.push(frame);
-      added.push(frame);
-      copied++;
-      // Like the backend: the roll id and frame id are not known until the copy ends.
-      onProgress({ ...emit(frame, "copying", 0, fraction(0)), roll_id: "", frame_id: null });
-    }
-    const { canceled } = await processFrames(added, onProgress, emit, fraction);
-    return { roll: clone(roll), new_frame_ids: added.map((f) => f.id), skipped: [], canceled };
   },
   async processPending(rollId, onProgress) {
-    state.cancel.import = false;
-    const roll = findRoll(rollId);
-    const pending = roll.frames.filter(isPending);
-    const total = pending.length;
-    const emit = tracker("import", roll.id, total);
-    const { done, canceled } = await processFrames(pending, onProgress, emit, (n) => (total === 0 ? 1 : n / total));
-    return { roll: clone(roll), new_frame_ids: done, skipped: [], canceled };
+    running.import = true;
+    try {
+      state.cancel.import = false;
+      const roll = findRoll(rollId);
+      const pending = roll.frames.filter(isPending);
+      const total = pending.length;
+      const emit = tracker("import", roll.id, total);
+      const { done, canceled } = await processFrames(pending, onProgress, emit, (n) => (total === 0 ? 1 : n / total));
+      return { roll: clone(roll), new_frame_ids: done, skipped: [], canceled };
+    } finally {
+      running.import = false;
+    }
   },
   async cancelJob(job) {
     state.cancel[job] = true;
@@ -358,13 +385,26 @@ export const mockApi: Api = {
   async applyGeometryToRoll(rollId, fromFrameId) {
     const roll = findRoll(rollId);
     const source = findFrame(rollId, fromFrameId).geometry;
-    for (const f of roll.frames) if (f.id !== fromFrameId) f.geometry = clone(source);
+    for (const f of roll.frames) if (f.id !== fromFrameId) f.geometry = { ...clone(source), status: "confirmed", orientation: "manual" };
     return clone(roll);
   },
   async redetectFrame(rollId, frameId) {
+    // As the backend: new corners; inset, straighten, rotation, flips and orientation are kept.
     const frame = findFrame(rollId, frameId);
-    frame.geometry = defaultGeometry();
+    const { inset, straighten, rotation, flip_h, flip_v, orientation } = frame.geometry;
+    frame.geometry = { ...defaultGeometry(), inset, straighten, rotation, flip_h, flip_v, orientation };
     return clone(frame.geometry);
+  },
+  async autoRotateRoll(rollId) {
+    if (running.import) throw new Error("An import is already running");
+    if (running.export) throw new Error("An export is running");
+    const roll = findRoll(rollId);
+    await tick();
+    for (const f of roll.frames) {
+      if (isPending(f) || f.geometry.orientation === "manual") continue;
+      Object.assign(f.geometry, judge(f, f.geometry.rotation));
+    }
+    return clone(roll);
   },
   async setRollAdjust(rollId, adjust) {
     findRoll(rollId).adjust = clone(adjust);
@@ -465,31 +505,36 @@ export const mockApi: Api = {
     return { files: frames.length, bytes: frames.reduce((s, f) => s + f.bytes, 0), free_bytes: 412_000_000_000, frames };
   },
   async exportFrames(rollId, frameIds, preset, destDir, rollFolder, onProgress) {
-    const gen = generation;
-    state.cancel.export = false;
-    const roll = findRoll(rollId);
-    const frames = frameIds.map((id) => findFrame(rollId, id));
-    const ext = preset.format === "tiff" ? "tif" : "jpg";
-    const total = frames.length;
-    const emit = tracker("export", rollId, total);
-    const files: string[] = [];
-    let canceled = false;
-    for (const frame of frames) {
-      if (state.cancel.export || gen !== generation) {
-        canceled = true;
-        break;
-      }
-      const t0 = Date.now();
-      for (const stage of ["reading", "color", "writing"] as const) {
+    running.export = true;
+    try {
+      const gen = generation;
+      state.cancel.export = false;
+      const roll = findRoll(rollId);
+      const frames = frameIds.map((id) => findFrame(rollId, id));
+      const ext = preset.format === "tiff" ? "tif" : "jpg";
+      const total = frames.length;
+      const emit = tracker("export", rollId, total);
+      const files: string[] = [];
+      let canceled = false;
+      for (const frame of frames) {
+        if (state.cancel.export || gen !== generation) {
+          canceled = true;
+          break;
+        }
+        const t0 = Date.now();
+        for (const stage of ["reading", "color", "writing"] as const) {
+          await tick();
+          onProgress(emit(frame, stage, files.length, files.length / total));
+        }
         await tick();
-        onProgress(emit(frame, stage, files.length, files.length / total));
+        files.push(`${stem(frame.file_name)}.${ext}`);
+        frame.exported_at = new Date().toISOString();
+        onProgress(emit(frame, "done", files.length, files.length / total, Date.now() - t0));
       }
-      await tick();
-      files.push(`${stem(frame.file_name)}.${ext}`);
-      frame.exported_at = new Date().toISOString();
-      onProgress(emit(frame, "done", files.length, files.length / total, Date.now() - t0));
+      const dest_dir = destDir === null ? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}` : rollFolder ? `${destDir}/${rollFolderName(roll.name)}` : destDir;
+      return { dest_dir, files, canceled };
+    } finally {
+      running.export = false;
     }
-    const dest_dir = destDir === null ? `${LIBRARY_ROOT}/Rolls/${roll.name}/Exports/${preset.name}` : rollFolder ? `${destDir}/${rollFolderName(roll.name)}` : destDir;
-    return { dest_dir, files, canceled };
   },
 };

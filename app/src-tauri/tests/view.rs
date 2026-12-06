@@ -51,7 +51,9 @@ fn setup() -> Env {
     for s in &sources {
         write_scan(s);
     }
-    let state = AppState::new(settings_path).unwrap();
+    let mut state = AppState::new(settings_path).unwrap();
+    // A fixed upright verdict, so the orientation model is never loaded here.
+    state.judge = |_, _, _| Ok(fng_orient::Verdict { turn: 0, confidence: 0.9 });
     let target = ImportTarget::roll("T", "Test");
     let roll = import_pipeline(&state, &sources, &target, |_| {}).unwrap().roll;
     Env { _dir: dir, state, roll }

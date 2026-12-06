@@ -4,3 +4,4 @@ dist/
 .maktub/
 .DS_Store
 samples/
+lightroom/dist/
