@@ -62,7 +62,7 @@ describe("ColorStep", () => {
     vi.spyOn(mockApi, "getAnalysis").mockImplementation(async () => ({
       hist: [[], [], []], lo: [0.2, 0.25, 0.3], hi: [0.9, 0.75, 0.7],
       black: [0.28, 0.25, 0.3], white: [0.9, 0.75, 0.7], auto_black: [0.28, 0.25, 0.3], auto_white: [0.9, 0.75, 0.7],
-      clip_low: [0.001, 0.002, 0.003], clip_high: [0.018, 0.011, 0.01],
+      clip_low: [0.1, 0.2, 0.3], clip_high: [1.8, 1.1, 1.0],
     }));
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
@@ -89,6 +89,21 @@ describe("ColorStep", () => {
     click("Undo");
     await waitFor(() => expect(save).toHaveBeenLastCalledWith("roll-1", trimmed));
     expect(useStore.getState().roll!.adjust).toEqual(trimmed);
+  });
+
+  it("requests the picture again after Undo once the save has flushed", async () => {
+    const view = vi.spyOn(mockApi, "renderView");
+    const save = vi.spyOn(mockApi, "setRollAdjust");
+    render(<ColorStep />);
+    const s = screen.getByRole("slider", { name: "Vividness" });
+    fireEvent.change(s, { target: { value: "3" } });
+    fireEvent.keyUp(s, { key: "ArrowRight" });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 400));
+    const before = view.mock.calls.length;
+    click("Undo");
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith("roll-1", zero));
+    await waitFor(() => expect(view.mock.calls.length).toBeGreaterThan(before));
   });
 
   it("Sync to selected copies this frame's adjust to the other selected frames", async () => {

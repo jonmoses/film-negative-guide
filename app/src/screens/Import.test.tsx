@@ -124,6 +124,16 @@ describe("Import progress", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
 
+  it("shows the latest frame from the real roll and one row per file", async () => {
+    const thumb = vi.spyOn(mockApi, "getThumbnail");
+    await start();
+    expect(await screen.findByText("Frame 1 of 3")).toBeInTheDocument();
+    await waitFor(() => expect(thumb).toHaveBeenCalled());
+    expect(thumb.mock.calls.every(([rollId]) => rollId !== "")).toBe(true);
+    expect(screen.getAllByText("a.RAF")).toHaveLength(1);
+    expect(screen.getAllByText("b.RAF")).toHaveLength(1);
+  });
+
   it("goes to frame with the new frames after a full import", async () => {
     await start();
     await waitFor(() => expect(useStore.getState().screen).toBe("frame"), { timeout: 5000 });

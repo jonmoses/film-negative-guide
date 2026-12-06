@@ -26,7 +26,7 @@ export function JobProgress({ title, sub, events, rollId, onCancel }: JobProgres
   let review = 0;
   const files = new Map<string, Progress>();
   for (const ev of events) {
-    files.set(ev.frame_id ?? ev.file_name, ev);
+    files.set(ev.file_name, ev);
     if (ev.stage === "done") {
       lastDone = ev;
       if (ev.status === "needs_review") review++;
@@ -40,8 +40,8 @@ export function JobProgress({ title, sub, events, rollId, onCancel }: JobProgres
   const speed = done > 0 ? `${(elapsed / 1000 / done).toFixed(1)} s / frame` : "–";
 
   const rows = [...files.values()];
-  const curKey = latest ? latest.frame_id ?? latest.file_name : null;
-  const cur = Math.max(0, rows.findIndex((r) => (r.frame_id ?? r.file_name) === curKey));
+  const curKey = latest ? latest.file_name : null;
+  const cur = Math.max(0, rows.findIndex((r) => r.file_name === curKey));
   const from = Math.max(0, Math.min(cur - Math.floor(ROWS / 2), rows.length - ROWS));
   const visible = rows.slice(from, from + ROWS);
 
@@ -67,7 +67,7 @@ export function JobProgress({ title, sub, events, rollId, onCancel }: JobProgres
       <div className="job-body">
         <div>
           <ProgressRing fraction={latest?.fraction ?? 0} size={200}>
-            {lastDone?.frame_id && (
+            {lastDone?.frame_id && rollId && (
               <div className="job-cur" key={lastDone.frame_id}>
                 <Thumb rollId={rollId} frameId={lastDone.frame_id} kind="positive" />
               </div>
@@ -86,7 +86,7 @@ export function JobProgress({ title, sub, events, rollId, onCancel }: JobProgres
           <div className="job-count">Frame {done} of {total}</div>
           <div className="job-files">
             {visible.map((r) => {
-              const key = r.frame_id ?? r.file_name;
+              const key = r.file_name;
               const cls = key === curKey ? "now" : r.stage === "done" || r.stage === "failed" ? "" : "q";
               const stageCls = r.stage === "done" ? "ok" : r.stage === "failed" ? "warn" : undefined;
               return (

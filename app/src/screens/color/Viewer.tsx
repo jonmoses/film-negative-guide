@@ -10,6 +10,8 @@ export interface ViewerProps {
   rollId: Id;
   frameId: Id;
   override?: AdjustOverride;
+  /** Changes whenever the saved adjust or tuning changes, so the picture is requested again. */
+  version?: string;
   zoom: Zoom;
   mode: ViewMode;
   clipping: boolean;
@@ -42,12 +44,16 @@ function visibleRect(stage: { w: number; h: number }, size: [number, number], zo
 
 interface Shot { url: string; source: "proxy" | "full" }
 
-/** One image channel (positive or negative): debounced, newest response only. */
+/** One image channel (positive or negative): debounced; a response is shown unless a newer one is on screen. */
 function useView(
-  rollId: Id, frameId: Id, view: ViewRequest | null, override: AdjustOverride | undefined, onMs?: (ms: number) => void,
+  rollId: Id, frameId: Id, view: ViewRequest | null, override: AdjustOverride | undefined, version: string,
+  onMs?: (ms: number) => void,
 ): Shot | null {
   const [shot, setShot] = useState<Shot | null>(null);
   const seq = useRef(0);
+  const shownSeq = useRef(0);
+  const current = useRef<[Id, Id]>([rollId, frameId]);
+  current.current = [rollId, frameId];
   const alive = useRef(true);
   const urlRef = useRef<string | null>(null);
   const onMsRef = useRef(onMs);
@@ -59,11 +65,14 @@ function useView(
         async (n: number, r: Id, f: Id, v: ViewRequest, o: AdjustOverride | undefined) => {
           const t0 = performance.now();
           const blob = await api.renderView(r, f, v, o);
-          return { n, blob, source: v.source, ms: performance.now() - t0 };
+          return { n, r, f, blob, source: v.source, ms: performance.now() - t0 };
         },
-        ({ n, blob, source, ms }) => {
-          // A request made after this one supersedes it, even if it has not been sent yet.
-          if (!alive.current || n !== seq.current) return;
+        ({ n, r, f, blob, source, ms }) => {
+          // latestOnly runs calls in order, so this is newer than what is on screen unless
+          // a later one was already shown; a picture of another roll or frame is never shown.
+          if (!alive.current || n < shownSeq.current) return;
+          if (r !== current.current[0] || f !== current.current[1]) return;
+          shownSeq.current = n;
           const url = URL.createObjectURL(blob);
           if (urlRef.current) URL.revokeObjectURL(urlRef.current);
           urlRef.current = url;
@@ -83,7 +92,7 @@ function useView(
     };
   }, []);
 
-  const key = view ? JSON.stringify([rollId, frameId, view, override ?? null]) : null;
+  const key = view ? JSON.stringify([rollId, frameId, view, override ?? null, version]) : null;
   useEffect(() => {
     if (!view) return;
     const n = ++seq.current;
@@ -96,7 +105,7 @@ function useView(
 
 const pct = (v: number) => `${Math.round((v / 255) * 100)}%`;
 
-export default function Viewer({ rollId, frameId, override, zoom, mode, clipping, grid, readout, frameSize, onRenderMs }: ViewerProps) {
+export default function Viewer({ rollId, frameId, override, version = "", zoom, mode, clipping, grid, readout, frameSize, onRenderMs }: ViewerProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [center, setCenter] = useState<[number, number]>([0.5, 0.5]);
@@ -148,14 +157,14 @@ export default function Viewer({ rollId, frameId, override, zoom, mode, clipping
   const wantsNegative = mode !== "positive";
 
   const positive = useView(
-    rollId, frameId, wantsPositive ? { ...geometry, mode: "positive", clipping } : null, override, onRenderMs,
+    rollId, frameId, wantsPositive ? { ...geometry, mode: "positive", clipping } : null, override, version, onRenderMs,
   );
   const negative = useView(
-    rollId, frameId, wantsNegative ? { ...geometry, mode: "negative", clipping: false } : null, override,
+    rollId, frameId, wantsNegative ? { ...geometry, mode: "negative", clipping: false } : null, override, version,
     mode === "negative" ? onRenderMs : undefined,
   );
   // A proxy shown under the loading note while the first full response is on its way.
-  const proxyUnder = useView(rollId, frameId, zoom !== "fit" && !fullSeen ? { ...fitView, mode: wantsPositive ? "positive" : "negative", clipping: false } : null, override);
+  const proxyUnder = useView(rollId, frameId, zoom !== "fit" && !fullSeen ? { ...fitView, mode: wantsPositive ? "positive" : "negative", clipping: false } : null, override, version);
 
   const main = wantsPositive ? positive : negative;
   const fullArrived = main?.source === "full";

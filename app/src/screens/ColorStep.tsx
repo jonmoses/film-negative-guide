@@ -493,6 +493,7 @@ export default function ColorStep() {
               rollId={roll.id}
               frameId={frame.id}
               override={override}
+              version={JSON.stringify([roll.adjust, frame.adjust, settings?.tuning ?? null, refresh])}
               zoom={zoomOf(zoom)}
               mode={holdNegative ? "negative" : view}
               clipping={clipping}

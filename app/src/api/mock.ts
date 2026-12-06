@@ -273,7 +273,8 @@ export const mockApi: Api = {
       roll.frames.push(frame);
       added.push(frame);
       copied++;
-      onProgress(emit(frame, "copying", 0, fraction(0)));
+      // Like the backend: the roll id and frame id are not known until the copy ends.
+      onProgress({ ...emit(frame, "copying", 0, fraction(0)), roll_id: "", frame_id: null });
     }
     const { canceled } = await processFrames(added, onProgress, emit, fraction);
     return { roll: clone(roll), new_frame_ids: added.map((f) => f.id), skipped: [], canceled };
@@ -347,7 +348,7 @@ export const mockApi: Api = {
     return {
       hist: [histogram(170, 40), histogram(130, 36), histogram(100, 32)],
       lo, hi, black: [...lo], white: [...hi], auto_black: [...lo], auto_white: [...hi],
-      clip_low: [0.42, 0.18, 0.07], clip_high: [0.03, 0.11, 0.26],
+      clip_low: [0.4, 0.2, 0.1], clip_high: [0.3, 1.1, 2.6],
     };
   },
   async getSettings() {

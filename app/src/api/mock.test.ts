@@ -31,6 +31,10 @@ describe("mockApi", () => {
     for (const name of ["a.raf", "b.raf", "c.raf"]) {
       expect(events.filter((e) => e.file_name === name).map((e) => e.stage)).toEqual(order);
     }
+    for (const e of events.filter((e) => e.stage === "copying")) {
+      expect(e.roll_id).toBe("");
+      expect(e.frame_id).toBeNull();
+    }
     for (let i = 1; i < events.length; i++) expect(events[i].fraction).toBeGreaterThanOrEqual(events[i - 1].fraction);
     const last = events[events.length - 1];
     expect(last.done).toBe(last.total);

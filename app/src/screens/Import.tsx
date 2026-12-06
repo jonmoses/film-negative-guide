@@ -83,7 +83,7 @@ export default function Import() {
         title="Developing"
         sub={`“${name.trim()}” · ${filmStock.trim()}`}
         events={events}
-        rollId={events[0].roll_id}
+        rollId={[...events].reverse().find((e) => e.roll_id)?.roll_id ?? ""}
         onCancel={() => { void api.cancelJob("import"); }}
       />
     );

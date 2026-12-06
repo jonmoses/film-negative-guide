@@ -267,11 +267,15 @@ fn apply_geometry_to_roll_copies_and_confirms() {
     let rid = r.roll.id.clone();
     let mut g = r.roll.frames[0].geometry.clone();
     g.corners = [[0.15, 0.15], [0.85, 0.15], [0.85, 0.85], [0.15, 0.85]];
+    g.flip_v = true;
+    g.straighten = 1.5;
     g.status = FrameStatus::Confirmed;
     set_geometry(&env.state, &rid, &r.roll.frames[0].id, g.clone()).unwrap();
     let roll = apply_geometry_to_roll(&env.state, &rid, &r.roll.frames[0].id).unwrap();
     for f in &roll.frames {
         assert_eq!(f.geometry.corners, g.corners);
+        assert!(f.geometry.flip_v);
+        assert_eq!(f.geometry.straighten, 1.5);
         assert_eq!(f.geometry.status, FrameStatus::Confirmed);
     }
     assert_eq!(get_roll(&env.state, &rid).unwrap(), roll);
@@ -536,4 +540,40 @@ fn export_pending_frame_is_an_error() {
     let err = export_pipeline(&env.state, &rid, &[roll.frames[0].id.clone()], &preset("Social Media"), None, |_| {})
         .unwrap_err();
     assert_eq!(err, format!("{}: not processed yet", roll.frames[0].file_name));
+}
+
+#[test]
+fn second_export_while_one_runs_is_refused() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let ids: Vec<String> = r.roll.frames.iter().map(|f| f.id.clone()).collect();
+    let second = std::sync::Mutex::new(None);
+    let out = export_pipeline_threads(&env.state, &rid, &ids, &preset("Social Media"), None, 1, |_| {
+        let mut s = second.lock().unwrap();
+        if s.is_none() {
+            *s = Some(export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}));
+        }
+    })
+    .unwrap();
+    assert_eq!(second.into_inner().unwrap().unwrap().unwrap_err(), "An export is already running");
+    assert_eq!(out.files.len(), 2);
+    let again = export_pipeline(&env.state, &rid, &ids, &preset("Social Media"), None, |_| {}).unwrap();
+    assert_eq!(again.files.len(), 2);
+}
+
+#[test]
+fn second_import_while_one_runs_is_refused() {
+    let env = setup();
+    let r = roll_t(&env);
+    let rid = r.roll.id.clone();
+    let second = std::sync::Mutex::new(None);
+    import_pipeline(&env.state, &env.sources[..1], &target_t(), |_| {
+        let mut s = second.lock().unwrap();
+        if s.is_none() {
+            *s = Some(process_pending(&env.state, &rid, |_| {}).map(|_| ()));
+        }
+    })
+    .unwrap();
+    assert_eq!(second.into_inner().unwrap().unwrap().unwrap_err(), "An import is already running");
 }

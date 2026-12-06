@@ -57,6 +57,9 @@ fn setup() -> Env {
     Env { _dir: dir, state, roll }
 }
 
+/// Serializes the tests that read the process-wide `FULL_DECODES`.
+static DECODE_COUNT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn view(source: ViewSource, rect: [f32; 4], out_width: u32, out_height: u32) -> ViewRequest {
     ViewRequest { source, rect, out_width, out_height, mode: ViewMode::Positive, clipping: false }
 }
@@ -80,6 +83,7 @@ fn render_view_full_decodes_once() {
     let env = setup();
     let f = &env.roll.frames[0];
     let v = view(ViewSource::Full, [0.25, 0.25, 0.5, 0.5], 300, 200);
+    let _count = DECODE_COUNT.lock().unwrap_or_else(|e| e.into_inner());
     render_view(&env.state, &env.roll.id, &f.id, &v, None).unwrap();
     let after_first = FULL_DECODES.load(Ordering::SeqCst);
     assert!(after_first >= 1);
@@ -180,4 +184,20 @@ fn analysis_view_has_auto_levels_and_clips() {
     for v in trimmed.clip_low.iter().chain(&trimmed.clip_high) {
         assert!((0.0..=100.0).contains(v), "{v}");
     }
+}
+
+#[test]
+fn concurrent_full_views_decode_once() {
+    let env = setup();
+    let f = &env.roll.frames[1];
+    let v = view(ViewSource::Full, [0.0, 0.0, 0.5, 0.5], 200, 100);
+    let _count = DECODE_COUNT.lock().unwrap_or_else(|e| e.into_inner());
+    let before = FULL_DECODES.load(Ordering::SeqCst);
+    std::thread::scope(|s| {
+        let a = s.spawn(|| render_view(&env.state, &env.roll.id, &f.id, &v, None).unwrap());
+        let b = s.spawn(|| render_view(&env.state, &env.roll.id, &f.id, &v, None).unwrap());
+        a.join().unwrap();
+        b.join().unwrap();
+    });
+    assert_eq!(FULL_DECODES.load(Ordering::SeqCst) - before, 1);
 }

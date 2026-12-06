@@ -83,7 +83,9 @@ pub struct ExportEstimate {
 }
 
 /// The frame extracted from the Full decode, reused while its frame and geometry are current.
+/// Requests that miss wait on `full_decode` for the decode in progress, then reuse it.
 fn full_frame(state: &AppState, roll_id: &str, frame: &Frame) -> Result<Arc<Image16>, String> {
+    let _decode = lock(&state.full_decode);
     {
         let full = lock(&state.full);
         if let Some(f) = full.as_ref() {

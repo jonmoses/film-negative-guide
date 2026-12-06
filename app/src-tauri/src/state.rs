@@ -49,6 +49,27 @@ pub struct AppState {
     pub cancel_import: AtomicBool,
     /// Set by `cancel_job("export")`; the export pipeline clears it when it starts.
     pub cancel_export: AtomicBool,
+    /// Held while an import or a resume of pending frames runs; a second one is refused.
+    pub import_running: AtomicBool,
+    /// Held while an export runs; a second one is refused.
+    pub export_running: AtomicBool,
+    /// Held across the check, decode and store of a Full frame, so concurrent requests share one decode.
+    pub full_decode: Mutex<()>,
+}
+
+/// Holds a job's running flag and releases it when dropped.
+pub struct RunGuard<'a>(&'a AtomicBool);
+
+impl Drop for RunGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Takes `flag`, or fails with `busy` when the job is already running.
+pub(crate) fn start_job<'a>(flag: &'a AtomicBool, busy: &str) -> Result<RunGuard<'a>, String> {
+    flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| busy.to_string())?;
+    Ok(RunGuard(flag))
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -85,6 +106,9 @@ impl AppState {
             thumbs: Mutex::new(HashMap::new()),
             cancel_import: AtomicBool::new(false),
             cancel_export: AtomicBool::new(false),
+            import_running: AtomicBool::new(false),
+            export_running: AtomicBool::new(false),
+            full_decode: Mutex::new(()),
         })
     }
 

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::state::{
     delete_export_preset, get_settings, library_problem, save_export_preset, set_library_root, set_tuning,
 };
-use crate::state::{lock, AppState, CachedFrame, CACHE_LIMIT};
+use crate::state::{lock, start_job, AppState, CachedFrame, CACHE_LIMIT};
 
 const PROXY_EDGE: u32 = 1600;
 const PREVIEW_QUALITY: u8 = 85;
@@ -240,6 +240,8 @@ pub fn rename_roll(state: &AppState, roll_id: &str, name: &str, film_stock: &str
     state.library().rename_roll(roll_id, name, film_stock).map_err(s)
 }
 
+const IMPORT_BUSY: &str = "An import is already running";
+
 pub fn import_pipeline(
     state: &AppState,
     paths: &[PathBuf],
@@ -258,6 +260,7 @@ pub fn import_pipeline_threads(
     threads: usize,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ImportResult, String> {
+    let _running = start_job(&state.import_running, IMPORT_BUSY)?;
     state.cancel_import.store(false, Ordering::SeqCst);
     let lib = state.library();
     // The roll id is not known until the copy is done: copying events carry an empty `roll_id`.
@@ -292,6 +295,7 @@ pub fn process_pending(
     roll_id: &str,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ImportResult, String> {
+    let _running = start_job(&state.import_running, IMPORT_BUSY)?;
     state.cancel_import.store(false, Ordering::SeqCst);
     let lib = state.library();
     let work: Vec<Frame> = {
@@ -503,6 +507,8 @@ pub fn apply_geometry_to_roll(state: &AppState, roll_id: &str, from_frame_id: &s
             f.geometry.inset = src.inset;
             f.geometry.rotation = src.rotation;
             f.geometry.flip_h = src.flip_h;
+            f.geometry.flip_v = src.flip_v;
+            f.geometry.straighten = src.straighten;
             f.geometry.status = FrameStatus::Confirmed;
         }
         Ok(())
@@ -556,6 +562,7 @@ pub fn export_pipeline_threads(
     threads: usize,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ExportOutcome, String> {
+    let _running = start_job(&state.export_running, "An export is already running")?;
     state.cancel_export.store(false, Ordering::SeqCst);
     let lib = state.library();
     let roll = lib.load_roll(roll_id).map_err(s)?;

@@ -25,8 +25,7 @@ export function formatTrim(v: number): string {
 
 function Clip({ v }: { v: number | undefined }) {
   if (v === undefined) return <td className="dim">—</td>;
-  const p = v * 100;
-  return <td className={p > WARN_PERCENT ? "warn" : undefined}>{`${p.toFixed(1)}%`}</td>;
+  return <td className={v > WARN_PERCENT ? "warn" : undefined}>{`${v.toFixed(1)}%`}</td>;
 }
 
 /** Per-channel black and white points, typeable, with the share of pixels each clips. */

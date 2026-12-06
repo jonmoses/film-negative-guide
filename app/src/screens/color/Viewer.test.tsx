@@ -59,7 +59,7 @@ describe("Viewer", () => {
     await waitFor(() => expect(screen.queryByText("Loading full resolution…")).not.toBeInTheDocument());
   });
 
-  it("does not show a slow older response that arrives after a newer request", async () => {
+  it("shows a response that arrives while a newer request is pending, then the newer one", async () => {
     vi.spyOn(URL, "createObjectURL").mockImplementation((b) => `blob:${(b as Blob & { tag?: string }).tag ?? "x"}`);
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const older = deferred<Blob>();
@@ -75,10 +75,37 @@ describe("Viewer", () => {
     await new Promise((r) => setTimeout(r, 150));
     older.resolve(tagged("older"));
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole("img", { name: "Positive" })?.getAttribute("src") ?? null).not.toBe("blob:older");
+    await waitFor(() => expect(screen.getByRole("img", { name: "Positive" })).toHaveAttribute("src", "blob:older"));
     newer.resolve(tagged("newer"));
     await waitFor(() => expect(screen.getByRole("img", { name: "Positive" })).toHaveAttribute("src", "blob:newer"));
     expect(views(spy)[1]).toBeDefined();
     expect(spy.mock.calls[1][3]).toEqual({ roll_adjust: expect.objectContaining({ vividness: 3 }) });
+  });
+
+  it("does not show a response for a frame that is no longer shown", async () => {
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => `blob:${(b as Blob & { tag?: string }).tag ?? "x"}`);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const first = deferred<Blob>();
+    const second = deferred<Blob>();
+    const queue = [first, second];
+    const spy = vi.spyOn(mockApi, "renderView").mockImplementation(() => queue.shift()!.promise);
+    const tagged = (tag: string) => Object.assign(new Blob([tag], { type: "image/jpeg" }), { tag });
+
+    const { rerender } = render(<Viewer {...base} zoom="fit" />);
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    rerender(<Viewer {...base} frameId="f2" zoom="fit" />);
+    first.resolve(tagged("f1"));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("img", { name: "Positive" })?.getAttribute("src") ?? null).not.toBe("blob:f1");
+    second.resolve(tagged("f2"));
+    await waitFor(() => expect(screen.getByRole("img", { name: "Positive" })).toHaveAttribute("src", "blob:f2"));
+  });
+
+  it("requests again when the version changes", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    const { rerender } = render(<Viewer {...base} zoom="fit" version="a" />);
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    rerender(<Viewer {...base} zoom="fit" version="b" />);
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
   });
 });
