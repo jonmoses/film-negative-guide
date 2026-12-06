@@ -37,6 +37,7 @@ FngRawInfo fng_raw_info(const char* path) {
   FngRawInfo out;
   std::memset(&out, 0, sizeof(out));
   LibRaw raw;
+  raw.imgdata.params.user_flip = 0;             // match fng_raw_decode: sensor orientation, not EXIF
   int rc = raw.open_file(path);
   if (rc == LIBRAW_SUCCESS) rc = raw.adjust_sizes_info_only();
   if (rc != LIBRAW_SUCCESS) { out.error = rc; return out; }

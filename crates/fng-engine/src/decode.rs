@@ -356,6 +356,29 @@ mod tests {
     fn decode_real_raw_scan_info_and_half() {
         let raws = sample_raws();
         let path = raws.first().expect("no .RAF in FNG_SAMPLES");
+        for p in &raws {
+            let i = scan_info(p).unwrap();
+            let f = decode_file(p).unwrap();
+            assert_eq!((i.width, i.height), (f.width, f.height), "{}", p.display());
+        }
+        // A copy whose EXIF orientation says 90 degrees: scan_info must still match the decode.
+        let mut bytes = std::fs::read(path).unwrap();
+        let tag = [0x12u8, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00];
+        let mut patched = 0;
+        for i in 0..bytes.len().saturating_sub(10) {
+            if bytes[i..i + 8] == tag {
+                bytes[i + 8] = 6;
+                bytes[i + 9] = 0;
+                patched += 1;
+            }
+        }
+        assert!(patched > 0, "no orientation tag in {}", path.display());
+        let dir = tempfile::tempdir().unwrap();
+        let rotated = dir.path().join("rotated.RAF");
+        std::fs::write(&rotated, &bytes).unwrap();
+        let ri = scan_info(&rotated).unwrap();
+        let rf = decode_file(&rotated).unwrap();
+        assert_eq!((ri.width, ri.height), (rf.width, rf.height), "rotated copy");
         let info = scan_info(path).unwrap();
         let full = decode_file(path).unwrap();
         assert_eq!((info.width, info.height), (full.width, full.height));
