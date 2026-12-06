@@ -36,35 +36,56 @@ a{color:var(--accent)}
 <figure>
 <pre class="mermaid">
 flowchart LR
-  subgraph app["app/ (Tauri 2 window)"]
-    UI["React screens&lt;br/&gt;Library, Import, FrameStep,&lt;br/&gt;ColorStep, ExportStep"]
-    API["app/src/api&lt;br/&gt;Api interface, tauri.ts, mock.ts"]
-    CMD["app/src-tauri (fng-app)&lt;br/&gt;commands.rs, state.rs, pipeline.rs"]
+  subgraph UI["app/src (React)"]
+    S["screens: Library, Import,&lt;br/&gt;FrameStep, ColorStep, ExportStep"]
+    K["ui/ kit + store.ts"]
+    A["api/types.ts Api&lt;br/&gt;tauri.ts, mock.ts"]
   end
-  subgraph crates
-    ENG["fng-engine&lt;br/&gt;decode, frame, warp,&lt;br/&gt;analyze, convert, export"]
-    LIB["fng-library&lt;br/&gt;config, model, store, import"]
-    CLI["fng-cli&lt;br/&gt;fng detect / convert / batch"]
+  subgraph T["app/src-tauri (fng-app)"]
+    C["commands.rs"]
+    P["pipeline.rs&lt;br/&gt;import, resume, export, progress"]
+    V["view.rs&lt;br/&gt;render_view, probe, thumbnails"]
+    ST["state.rs&lt;br/&gt;caches, cancel and running flags"]
   end
-  RAW["LibRaw 0.22&lt;br/&gt;(raw_shim.cpp)"]
-  DISK[("~/Pictures/Film Negative Guide&lt;br/&gt;Rolls/, Frames/, .cache/")]
-  UI --&gt;|1| API --&gt;|2| CMD
-  CMD --&gt;|3| LIB --&gt;|4| DISK
-  CMD --&gt;|5| ENG --&gt;|6| RAW
-  CLI --&gt;|7| ENG
+  subgraph E["crates/fng-engine"]
+    D["decode.rs + raw_shim.cpp&lt;br/&gt;RAW_GATE, half-size decode, scan_info"]
+    AN["analyze.rs&lt;br/&gt;levels with trims, clip_shares"]
+    CV["convert.rs&lt;br/&gt;exposure, render, probe"]
+    W["warp.rs, frame.rs&lt;br/&gt;detect, straighten, crop"]
+  end
+  L["crates/fng-library&lt;br/&gt;import_with, roll summaries"]
+  CLI["fng-cli"]
+  DISK[("~/Pictures/Film Negative Guide")]
+  S --&gt;|1| K --&gt; A --&gt;|2| C
+  C --&gt;|3| P --&gt; D
+  C --&gt;|4| V --&gt; CV
+  P --&gt; L --&gt; DISK
+  V --&gt; W
+  P --&gt; AN
+  P --&gt;|5| ST
+  V --&gt; ST
+  CLI --&gt; D
 </pre>
-<figcaption>Figure 1. How the app, the crates and the library folder connect. (1) Screens call only the `Api` interface, never Tauri directly. (2) `tauri.ts` turns each `Api` method into one `invoke` of the command with the same snake_case name. (3) Commands read and write rolls through `fng-library`. (4) The library owns every file under the library root. (5) Commands call the engine for decoding, frame detection, preview rendering and export. (6) The engine decodes camera RAW through a C++ shim over LibRaw. (7) The CLI runs the engine over a folder of samples, for checking results without the app.</figcaption>
+<figcaption>Figure 1. (1) Screens are built from the shared kit and call only the <code>Api</code> interface. (2) <code>tauri.ts</code> turns each method into one command of the same snake_case name; progress comes back as <code>import-progress</code> and <code>export-progress</code> events. (3) The import pipeline decodes each RAW at half size, one LibRaw call at a time through <code>RAW_GATE</code>, and saves each frame into <code>roll.json</code> as it finishes. (4) <code>view.rs</code> renders regions, thumbnails and pixel probes from the cached proxy frame, or from one cached full-resolution frame for 100% views. (5) State holds the caches, the cancel flags and a running flag per job, so a second import or export is refused.</figcaption>
 </figure>
 </section>
 
 <section id="components">
 <h2>Components</h2>
-<table><tr><th>Component</th><th>Responsibility</th><th>Depends on</th></tr><tr><td><code>fng-engine</code></td><td>Shared types; decode any input to 16-bit RGB; detect frame corners; perspective warp; histogram analysis; negative-to-positive conversion; encode exports</td><td>LibRaw (system), <code>image</code>, <code>rayon</code></td></tr><tr><td><code>fng-library</code></td><td>Config file; roll and frame records; <code>roll.json</code> storage; copying originals into the library</td><td><code>fng-engine</code> (types only)</td></tr><tr><td><code>fng-cli</code></td><td><code>fng</code> binary for sample runs</td><td><code>fng-engine</code></td></tr><tr><td><code>app/src</code></td><td>React UI in the three-step layout: Frame, Color, Export</td><td><code>Api</code> interface</td></tr><tr><td><code>app/src/api</code></td><td>The <code>Api</code> contract, its Tauri implementation and an in-memory mock</td><td>none</td></tr><tr><td><code>fng-app</code> (<code>app/src-tauri</code>)</td><td>Tauri commands, in-memory caches, import and export pipelines</td><td><code>fng-engine</code>, <code>fng-library</code></td></tr></table>
+<table><tr><th>Component</th><th>Responsibility</th><th>Depends on</th></tr>
+<tr><td><code>fng-engine</code></td><td>Shared types; RAW decode at full or half size behind a one-at-a-time gate; scan details; frame detection; warp with straighten and flips; levels with per-channel trims; exposure; positive, negative and clipping renders; export encoding and naming</td><td>LibRaw (system), <code>image</code>, <code>rayon</code></td></tr>
+<tr><td><code>fng-library</code></td><td>Config file; roll and frame records; <code>roll.json</code> storage; copying originals with progress; roll summaries with counts and sizes</td><td><code>fng-engine</code> (types only)</td></tr>
+<tr><td><code>fng-cli</code></td><td><code>fng</code> binary for sample runs</td><td><code>fng-engine</code></td></tr>
+<tr><td><code>fng-app</code> <code>pipeline.rs</code></td><td>Import, resume of pending frames, export; progress, time remaining, cancel</td><td>engine, library, state</td></tr>
+<tr><td><code>fng-app</code> <code>view.rs</code></td><td>Region renders from proxy or full resolution, thumbnails, pixel probe, frame size, export estimate</td><td>engine, state</td></tr>
+<tr><td><code>app/src/ui</code>, <code>store.ts</code></td><td>Design tokens, bundled fonts, shared controls, undo history, selection</td><td><code>Api</code></td></tr>
+<tr><td><code>app/src/screens</code></td><td>Library, Import, Frame, Color and Export, after <code>docs/design/lights-on-pro.html</code></td><td>ui kit, <code>Api</code></td></tr>
+<tr><td><code>app/src/api</code></td><td>The <code>Api</code> contract, its Tauri implementation and an in-memory mock</td><td>none</td></tr></table>
 </section>
 
 <section id="talk">
 <h2>How the pieces talk</h2>
-<p>Screens call only the <code>Api</code> interface in <code>app/src/api/types.ts</code>; <code>tauri.ts</code> turns each method into one Tauri command of the same name in snake_case, and <code>mock.ts</code> stands in for it in tests. The commands in <code>app/src-tauri</code> read and write rolls through <code>fng-library</code>, which owns every file under the library root (<code>Rolls/&lt;name&gt;/roll.json</code>, <code>Originals/</code>, <code>Exports/</code>, <code>Frames/</code> for loose frames, <code>.cache/</code> for proxies), and call <code>fng-engine</code> to decode, find the frame, render previews and export. The engine works on gamma-encoded 16-bit RGB for every input; RAW goes through a C++ shim over LibRaw. Previews are rendered in Rust from a cached proxy (long edge 1600) and sent to the window as JPEG bytes, so preview and export share one code path. A frame's effective color settings are the roll's settings plus the frame's offsets. The <code>fng</code> command-line tool runs the engine over a folder of scans and writes outlines and a contact sheet.</p>
+<p>Screens call only the <code>Api</code> interface in <code>app/src/api/types.ts</code>; <code>tauri.ts</code> turns each method into one Tauri command of the same name in snake_case, and <code>mock.ts</code> stands in for it in tests. Commands run on blocking threads. An import copies the originals, then four workers process frames: read the scan details, decode at half size (LibRaw calls are serialized by <code>RAW_GATE</code>, because LibRaw already uses every core), build the 1600-pixel proxy, find the frame, analyze it, and save that frame into <code>roll.json</code> under the roll lock; each stage emits a progress event carrying the fraction done and the time remaining. A cancel stops new frames from starting; frames left over stay pending (width 0) and can be resumed. Views are rendered in Rust and sent as JPEG bytes: fit views from the cached proxy frame, 100% views from one cached full-resolution frame, both through the same conversion as export. Export decodes at full size one frame at a time. A frame's effective color settings are the roll's settings plus the frame's offsets, including exposure and the per-channel black and white point trims. Undo history lives in the window's store and replays through the same setters.</p>
 </section>
 
 <section id="pointers">
