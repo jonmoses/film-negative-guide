@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fng_engine::analyze::Analysis;
@@ -30,6 +31,10 @@ pub struct AppState {
     /// lose an update.
     pub rolls: Mutex<()>,
     pub frames: Mutex<HashMap<String, CachedFrame>>,
+    /// Set by `cancel_job("import")`; the import and resume pipelines clear it when they start.
+    pub cancel_import: AtomicBool,
+    /// Set by `cancel_job("export")`; the export pipeline clears it when it starts.
+    pub cancel_export: AtomicBool,
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -62,6 +67,8 @@ impl AppState {
             library_problem: Mutex::new(problem),
             rolls: Mutex::new(()),
             frames: Mutex::new(HashMap::new()),
+            cancel_import: AtomicBool::new(false),
+            cancel_export: AtomicBool::new(false),
         })
     }
 
@@ -73,6 +80,17 @@ impl AppState {
     pub fn tuning(&self) -> Tuning {
         lock(&self.settings).tuning.clone()
     }
+}
+
+/// Asks the running `job` ("import" or "export") to start no further frames.
+pub fn cancel_job(state: &AppState, job: &str) -> Result<(), String> {
+    let flag = match job {
+        "import" => &state.cancel_import,
+        "export" => &state.cancel_export,
+        _ => return Err(format!("unknown job: {job}")),
+    };
+    flag.store(true, Ordering::SeqCst);
+    Ok(())
 }
 
 fn save(state: &AppState, settings: &Settings) -> Result<(), String> {

@@ -50,6 +50,21 @@ pub async fn import_files(app: AppHandle, paths: Vec<PathBuf>, target: ImportTar
 }
 
 #[tauri::command]
+pub async fn process_pending(app: AppHandle, roll_id: String) -> Result<ImportResult, String> {
+    blocking(app, move |st, app| {
+        pipeline::process_pending(st, &roll_id, |p| {
+            let _ = app.emit("import-progress", p);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cancel_job(app: AppHandle, job: String) -> Result<(), String> {
+    blocking(app, move |st, _| state::cancel_job(st, &job)).await
+}
+
+#[tauri::command]
 pub async fn get_scan_preview(app: AppHandle, roll_id: String, frame_id: String) -> Result<Response, String> {
     blocking(app, move |st, _| pipeline::scan_preview(st, &roll_id, &frame_id).map(Response::new)).await
 }

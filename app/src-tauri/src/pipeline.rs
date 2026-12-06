@@ -3,12 +3,12 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use fng_engine::analyze::{analyze, Analysis};
 use fng_engine::convert::{convert, levels};
-use fng_engine::decode::{decode_file, load_tiff16, make_proxy, save_tiff16};
+use fng_engine::decode::{decode_file, decode_file_sized, load_tiff16, make_proxy, save_tiff16, scan_info, RawSize};
 use fng_engine::export::{encode, resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::detect_frame;
 use fng_engine::warp::{extract_frame, Interp};
@@ -43,6 +43,68 @@ pub struct Progress {
     pub elapsed_ms: u64,
     pub eta_ms: Option<u64>,
     pub frame_ms: Option<u64>,
+}
+
+/// Builds the progress events of one job: fraction, elapsed time and ETA (Constraint 5).
+#[derive(Clone, Debug)]
+pub struct ProgressClock {
+    pub job: String,
+    pub roll_id: String,
+    pub total: usize,
+    pub started: Instant,
+    /// Share of the fraction that copying carries: 0.15 for import, 0 for resume and export.
+    pub copy_share: f32,
+}
+
+impl ProgressClock {
+    /// A clock whose fraction is `done / total` (resume and export).
+    pub fn new(job: &str, roll_id: &str, total: usize) -> ProgressClock {
+        ProgressClock { job: job.to_string(), roll_id: roll_id.to_string(), total, started: Instant::now(), copy_share: 0.0 }
+    }
+
+    /// An import clock: fraction `(0.15 * copied + 0.85 * processed) / total`.
+    pub fn importing(roll_id: &str, total: usize) -> ProgressClock {
+        ProgressClock { copy_share: 0.15, ..ProgressClock::new("import", roll_id, total) }
+    }
+
+    /// `frame` is `(frame_id, file_name)`.
+    pub fn event(
+        &self,
+        frame: (Option<&str>, &str),
+        stage: &str,
+        status: Option<FrameStatus>,
+        copied: usize,
+        processed: usize,
+        frame_ms: Option<u64>,
+    ) -> Progress {
+        let total = self.total;
+        let fraction = if total == 0 || (processed >= total && (self.copy_share == 0.0 || copied >= total)) {
+            1.0
+        } else {
+            let f = (self.copy_share * copied as f32 + (1.0 - self.copy_share) * processed as f32) / total as f32;
+            f.clamp(0.0, 1.0)
+        };
+        let elapsed_ms = self.started.elapsed().as_millis() as u64;
+        let eta_ms = if fraction >= 0.05 && elapsed_ms >= 1000 {
+            Some((elapsed_ms as f64 * (1.0 - fraction as f64) / fraction as f64) as u64)
+        } else {
+            None
+        };
+        Progress {
+            job: self.job.clone(),
+            roll_id: self.roll_id.clone(),
+            frame_id: frame.0.map(str::to_string),
+            file_name: frame.1.to_string(),
+            stage: stage.to_string(),
+            status,
+            done: processed,
+            total,
+            fraction,
+            elapsed_ms,
+            eta_ms,
+            frame_ms,
+        }
+    }
 }
 
 impl Progress {
@@ -113,20 +175,20 @@ fn effective_adjust(roll: &Roll, frame: &Frame, ov: Option<&AdjustOverride>) -> 
     roll_adjust.combined(&frame_adjust)
 }
 
-/// Decodes the original, writes its proxy and returns it.
-fn build_proxy(lib: &Library, roll_id: &str, frame: &Frame) -> Result<(Image16, Image16), String> {
+/// Decodes the original at half size, writes its proxy and returns it.
+fn build_proxy(lib: &Library, roll_id: &str, frame: &Frame) -> Result<Image16, String> {
     let original = lib.original_path(roll_id, frame).map_err(s)?;
-    let full = decode_file(&original).map_err(|e| format!("{}: {e}", frame.file_name))?;
-    let proxy = make_proxy(&full, PROXY_EDGE);
+    let half = decode_file_sized(&original, RawSize::Half).map_err(|e| format!("{}: {e}", frame.file_name))?;
+    let proxy = make_proxy(&half, PROXY_EDGE);
     save_tiff16(&proxy, &lib.proxy_path(roll_id, &frame.id)).map_err(s)?;
-    Ok((full, proxy))
+    Ok(proxy)
 }
 
 /// The frame's proxy, rebuilt from the original when the file is missing.
 fn load_proxy(lib: &Library, roll_id: &str, frame: &Frame) -> Result<Image16, String> {
     let path = lib.proxy_path(roll_id, &frame.id);
     if !path.exists() {
-        return build_proxy(lib, roll_id, frame).map(|(_, proxy)| proxy);
+        return build_proxy(lib, roll_id, frame);
     }
     load_tiff16(&path).map_err(s)
 }
@@ -148,15 +210,26 @@ fn cached_frame(state: &AppState, roll_id: &str, frame: &Frame) -> Result<(Arc<I
     let proxy = load_proxy(&lib, roll_id, frame)?;
     let extracted = Arc::new(extract_frame(&proxy, &frame.geometry, Interp::Bilinear, None));
     let analysis = Arc::new(analyze(&extracted, edge_percentile));
+    cache_frame(state, &frame.id, &frame.geometry, edge_percentile, &extracted, &analysis);
+    Ok((extracted, analysis))
+}
+
+fn cache_frame(
+    state: &AppState,
+    frame_id: &str,
+    geometry: &Geometry,
+    edge_percentile: f32,
+    extracted: &Arc<Image16>,
+    analysis: &Arc<Analysis>,
+) {
     let mut cache = lock(&state.frames);
-    if cache.len() >= CACHE_LIMIT && !cache.contains_key(&frame.id) {
+    if cache.len() >= CACHE_LIMIT && !cache.contains_key(frame_id) {
         cache.clear();
     }
     cache.insert(
-        frame.id.clone(),
-        CachedFrame { geometry: frame.geometry.clone(), edge_percentile, frame: extracted.clone(), analysis: analysis.clone() },
+        frame_id.to_string(),
+        CachedFrame { geometry: geometry.clone(), edge_percentile, frame: extracted.clone(), analysis: analysis.clone() },
     );
-    Ok((extracted, analysis))
 }
 
 fn detected_geometry(proxy: &Image16, keep: &Geometry) -> Geometry {
@@ -192,49 +265,167 @@ pub fn import_pipeline(
     target: &ImportTarget,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ImportResult, String> {
-    let started = Instant::now();
+    import_pipeline_threads(state, paths, target, IMPORT_THREADS, on_progress)
+}
+
+/// `import_pipeline` on `threads` worker threads; tests use it to force one thread.
+#[doc(hidden)]
+pub fn import_pipeline_threads(
+    state: &AppState,
+    paths: &[PathBuf],
+    target: &ImportTarget,
+    threads: usize,
+    on_progress: impl Fn(Progress) + Sync,
+) -> Result<ImportResult, String> {
+    state.cancel_import.store(false, Ordering::SeqCst);
     let lib = state.library();
+    // The roll id is not known until the copy is done: copying events carry an empty `roll_id`.
+    let mut clock = ProgressClock::importing("", 0);
     let mut result = {
         let _rolls = lock(&state.rolls);
-        lib.import(paths, target).map_err(s)?
+        lib.import_with(paths, target, &mut |copied, total, file_name| {
+            clock.total = total;
+            on_progress(clock.event((None, file_name), "copying", None, copied, 0, None));
+        })
+        .map_err(s)?
     };
     let roll_id = result.roll.id.clone();
     let new_ids: HashSet<&str> = result.new_frame_ids.iter().map(String::as_str).collect();
     let work: Vec<Frame> = result.roll.frames.iter().filter(|f| new_ids.contains(f.id.as_str())).cloned().collect();
-    let total = work.len();
-    let done = AtomicUsize::new(0);
+    let clock = ProgressClock { roll_id: roll_id.clone(), total: work.len(), ..clock };
+    let (skipped, canceled) = process_frames(state, &lib, &roll_id, &work, threads, &clock, work.len(), &on_progress)?;
+    result.skipped.extend(skipped);
+    result.canceled = canceled;
+    result.roll = {
+        let _rolls = lock(&state.rolls);
+        lib.load_roll(&roll_id).map_err(s)?
+    };
+    let present: HashSet<&str> = result.roll.frames.iter().map(|f| f.id.as_str()).collect();
+    result.new_frame_ids.retain(|id| present.contains(id.as_str()));
+    Ok(result)
+}
+
+/// Processes the roll's pending frames (`width == 0`), as import does after copying.
+pub fn process_pending(
+    state: &AppState,
+    roll_id: &str,
+    on_progress: impl Fn(Progress) + Sync,
+) -> Result<ImportResult, String> {
+    state.cancel_import.store(false, Ordering::SeqCst);
+    let lib = state.library();
+    let work: Vec<Frame> = {
+        let _rolls = lock(&state.rolls);
+        lib.load_roll(roll_id).map_err(s)?.frames.into_iter().filter(|f| f.width == 0).collect()
+    };
+    let clock = ProgressClock::new("import", roll_id, work.len());
+    let (skipped, canceled) = process_frames(state, &lib, roll_id, &work, IMPORT_THREADS, &clock, 0, &on_progress)?;
+    let roll = {
+        let _rolls = lock(&state.rolls);
+        lib.load_roll(roll_id).map_err(s)?
+    };
+    Ok(ImportResult { roll, new_frame_ids: work.into_iter().map(|f| f.id).collect(), skipped, canceled })
+}
+
+/// Reads, detects and analyzes each frame on `threads` workers, saving each into the roll as it
+/// finishes. A frame whose turn comes after a cancel request is left pending. Returns the
+/// originals that could not be read and whether a cancel left frames unprocessed.
+#[allow(clippy::too_many_arguments)]
+fn process_frames(
+    state: &AppState,
+    lib: &Library,
+    roll_id: &str,
+    frames: &[Frame],
+    threads: usize,
+    clock: &ProgressClock,
+    copied: usize,
+    on_progress: &(impl Fn(Progress) + Sync),
+) -> Result<(Vec<String>, bool), String> {
+    let edge_percentile = state.tuning().edge_percentile;
     let base = Geometry { inset: 0.01, rotation: 0, flip_h: false, ..Geometry::full() };
-    let outcomes: Vec<(String, Result<(u32, u32, Geometry), String>)> = pool(IMPORT_THREADS)?.install(|| {
-        work.par_iter()
-            .map(|frame| {
-                let outcome = build_proxy(&lib, &roll_id, frame)
-                    .map(|(full, proxy)| (full.width, full.height, detected_geometry(&proxy, &base)));
-                let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                on_progress(Progress::finished("import", &roll_id, &frame.file_name, n, total, started));
-                (frame.id.clone(), outcome)
-            })
-            .collect()
-    });
-    // The roll may have changed while the frames were decoded (the loose collection can be edited
-    // meanwhile): apply the outcomes to the roll as it now is, under the lock.
-    let _rolls = lock(&state.rolls);
-    result.roll = lib.load_roll(&roll_id).map_err(s)?;
-    for (id, outcome) in outcomes {
-        let frame = find_frame_mut(&mut result.roll, &id)?;
-        match outcome {
-            Ok((width, height, geometry)) => {
-                frame.width = width;
-                frame.height = height;
-                frame.geometry = geometry;
-            }
+    let next = AtomicUsize::new(0);
+    // Holds the processed count; events are built and sent under it so `fraction` never decreases.
+    let processed = Mutex::new(0usize);
+    let skipped = Mutex::new(Vec::new());
+    let canceled = Mutex::new(false);
+    let error: Mutex<Option<String>> = Mutex::new(None);
+
+    let emit = |frame: &Frame, stage: &str, status: Option<FrameStatus>, finished: bool, frame_ms: Option<u64>| {
+        let mut n = lock(&processed);
+        if finished {
+            *n += 1;
+        }
+        on_progress(clock.event((Some(&frame.id), &frame.file_name), stage, status, copied, *n, frame_ms));
+    };
+
+    let one = |frame: &Frame| -> Result<(), String> {
+        let started = Instant::now();
+        emit(frame, "reading", None, false, None);
+        let original = lib.original_path(roll_id, frame).map_err(s)?;
+        let read = (|| {
+            let info = scan_info(&original).map_err(s)?;
+            let half = decode_file_sized(&original, RawSize::Half).map_err(s)?;
+            Ok::<_, String>((info, make_proxy(&half, PROXY_EDGE)))
+        })();
+        let (info, proxy) = match read {
+            Ok(r) => r,
             Err(_) => {
-                let original = lib.original_path(&roll_id, frame).map_err(s)?;
-                result.skipped.push(original.to_string_lossy().into_owned());
+                emit(frame, "failed", None, true, Some(started.elapsed().as_millis() as u64));
+                let _rolls = lock(&state.rolls);
+                let mut roll = lib.load_roll(roll_id).map_err(s)?;
+                roll.frames.retain(|f| f.id != frame.id);
+                lib.save_roll(&roll).map_err(s)?;
+                lock(&skipped).push(original.to_string_lossy().into_owned());
+                return Ok(());
+            }
+        };
+        save_tiff16(&proxy, &lib.proxy_path(roll_id, &frame.id)).map_err(s)?;
+
+        emit(frame, "edges", None, false, None);
+        let geometry = detected_geometry(&proxy, &base);
+
+        emit(frame, "color", None, false, None);
+        let extracted = Arc::new(extract_frame(&proxy, &geometry, Interp::Bilinear, None));
+        let analysis = Arc::new(analyze(&extracted, edge_percentile));
+        cache_frame(state, &frame.id, &geometry, edge_percentile, &extracted, &analysis);
+
+        {
+            let _rolls = lock(&state.rolls);
+            let mut roll = lib.load_roll(roll_id).map_err(s)?;
+            if let Some(f) = roll.frames.iter_mut().find(|f| f.id == frame.id) {
+                f.width = info.width;
+                f.height = info.height;
+                f.meta = Some(info.meta);
+                f.geometry = geometry.clone();
+                lib.save_roll(&roll).map_err(s)?;
             }
         }
+        emit(frame, "done", Some(geometry.status), true, Some(started.elapsed().as_millis() as u64));
+        Ok(())
+    };
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads.max(1).min(frames.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(frame) = frames.get(i) else { break };
+                    if state.cancel_import.load(Ordering::SeqCst) {
+                        *lock(&canceled) = true;
+                        continue;
+                    }
+                    if let Err(e) = one(frame) {
+                        lock(&error).get_or_insert(format!("{}: {e}", frame.file_name));
+                    }
+                }
+            });
+        }
+    });
+    if let Some(e) = error.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(e);
     }
-    lib.save_roll(&result.roll).map_err(s)?;
-    Ok(result)
+    let skipped = skipped.into_inner().unwrap_or_else(|e| e.into_inner());
+    let canceled = canceled.into_inner().unwrap_or_else(|e| e.into_inner());
+    Ok((skipped, canceled))
 }
 
 pub fn scan_preview(state: &AppState, roll_id: &str, frame_id: &str) -> Result<Vec<u8>, String> {

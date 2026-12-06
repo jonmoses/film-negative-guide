@@ -18,6 +18,8 @@ pub fn run() {
             commands::get_roll,
             commands::rename_roll,
             commands::import_files,
+            commands::process_pending,
+            commands::cancel_job,
             commands::get_scan_preview,
             commands::set_geometry,
             commands::apply_geometry_to_roll,
