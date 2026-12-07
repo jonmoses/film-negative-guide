@@ -75,7 +75,7 @@ Import decodes each RAW at half size for its proxy, on 4 threads; only one LibRa
 
 ## Auto-rotate
 
-After a frame is detected and converted at import, the orientation model in `crates/fng-orient` (EfficientNetV2-S, MIT, run with the pure-Rust `tract`; see `crates/fng-orient/model/NOTICE.md`) looks at the positive, turned four ways. When it is confident (0.75 or more) the frame's rotation is set upright; otherwise the frame is left as scanned and the Frame screen shows "Check rotation". The Frame screen's More menu has "Auto-rotate roll" (frames turned by hand are skipped) and "Rotation is right". It adds about 0.3 s per frame to an import (release build) and about 60 MB to the app binary (the 40 MB model plus the runtime).
+After a frame is detected and converted at import, the orientation model in `crates/fng-orient` (a small MobileNetV3-large trained for this project, run by a few hundred lines of plain Rust in `src/net.rs`; see `crates/fng-orient/model/NOTICE.md` and `crates/fng-orient/training/`) looks at the positive, turned four ways. When it is confident (0.86 or more) the frame's rotation is set upright; otherwise the frame is left as scanned and the Frame screen shows "Check rotation". The Frame screen's More menu has "Auto-rotate roll" (frames turned by hand are skipped) and "Rotation is right". It adds about 0.12 s per frame to an import (release build) and about 6 MB to the app binary (the 6 MB model and its code).
 
 ```sh
 # Which way up: prints <file> <turn> <confidence> per image

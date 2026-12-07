@@ -75,7 +75,7 @@ flowchart LR
 <table><tr><th>Component</th><th>Responsibility</th><th>Depends on</th></tr>
 <tr><td><code>fng-engine</code></td><td>Shared types; RAW decode at full or half size behind a one-at-a-time gate; scan details; frame detection; warp with straighten and flips; levels with per-channel trims; exposure; positive, negative and clipping renders; export encoding and naming</td><td>LibRaw (system), <code>image</code>, <code>rayon</code></td></tr>
 <tr><td><code>fng-library</code></td><td>Config file; roll and frame records; <code>roll.json</code> storage; copying originals with progress; roll summaries with counts and sizes</td><td><code>fng-engine</code> (types only)</td></tr>
-<tr><td><code>fng-orient</code></td><td>Judges which way up a picture is with a bundled orientation model, turned four ways; acts only when confident</td><td><code>tract-onnx</code> (pure Rust)</td></tr>
+<tr><td><code>fng-orient</code></td><td>Judges which way up a picture is with a bundled orientation model, turned four ways; acts only when confident</td><td>none (hand-written network in plain Rust)</td></tr>
 <tr><td><code>fng-lr</code>, <code>lightroom/</code></td><td>Lightroom Classic plug-in that converts in place on the raw: the helper measures Lightroom's preview and prints channel curves and a crop, the Lua plug-in applies them</td><td><code>fng-engine</code> without LibRaw</td></tr>
 <tr><td><code>.github/workflows/ci.yml</code></td><td>Tests on macOS and Windows; builds the Windows installer and the Windows Lightroom helper</td><td>GitHub Actions, vcpkg</td></tr>
 <tr><td><code>fng-cli</code></td><td><code>fng</code> binary for sample runs</td><td><code>fng-engine</code></td></tr>

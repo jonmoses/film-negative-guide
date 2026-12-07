@@ -21,9 +21,9 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 
 ## Auto-rotate
 - No default rotation: each frame is judged on its own picture (`fng-orient`), at import and by "Auto-rotate roll".
-- Act only at confidence >= 0.75 (`ORIENT_MIN_CONFIDENCE`); below it the frame stays as scanned and is marked `unsure` ("Check rotation").
+- Act only at confidence >= 0.86 (`ORIENT_MIN_CONFIDENCE`); below it the frame stays as scanned and is marked `unsure` ("Check rotation").
 - A frame the photographer turned or confirmed (`Geometry.orientation == "manual"`) is never changed by auto-rotate.
-- The model is `crates/fng-orient/model/orientation-fp16.onnx` (MIT); its source, license text and sha256 are in `crates/fng-orient/model/NOTICE.md`.
+- The model is `crates/fng-orient/model/orientation.bin` (MobileNetV3-large, 6 MB, trained for this project and run by the plain-Rust `net.rs`); its data, base weights, licenses and sha256 are in `crates/fng-orient/model/NOTICE.md`, the training scripts in `crates/fng-orient/training/`.
 
 ## Jobs
 - One import (or resume) and one export run at a time; a second start is refused.
