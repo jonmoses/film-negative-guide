@@ -1,27 +1,30 @@
-//! Which way up a picture is: a 4-class orientation model run with `tract`.
+//! Which way up a picture is: a small 4-class orientation network (`net`, MobileNetV3-large with a
+//! one-layer head, trained for this project), run in plain Rust.
 //!
 //! The model (see `model/NOTICE.md`) answers class k for "turn 90 * k degrees clockwise to make
 //! it upright". `Orienter::judge` runs it on the picture turned 0, 90, 180 and 270 degrees and
 //! averages the four answers, re-aligned to the original.
 
+mod net;
+
 use std::sync::OnceLock;
 
 use image::imageops::{self, FilterType};
 use image::{ImageBuffer, Rgb, RgbImage};
-use tract_onnx::prelude::*;
+
+use net::Net;
 
 /// Act on a verdict only at or above this averaged probability.
-pub const ORIENT_MIN_CONFIDENCE: f32 = 0.75;
+pub const ORIENT_MIN_CONFIDENCE: f32 = 0.86;
 
-/// Model input side, after resizing to `RESIZE` square and cropping the center.
-pub const SIDE: usize = 384;
-const RESIZE: u32 = 416;
+/// Model input side: the picture (after `crop_box`) is resized to `SIDE` x `SIDE`.
+pub const SIDE: usize = 224;
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const STD: [f32; 3] = [0.229, 0.224, 0.225];
 /// Wider (or taller) than this is cropped to 3:2 (or 2:3) at the center first.
 const CROP_ABOVE: f64 = 1.6;
 
-static MODEL: &[u8] = include_bytes!("../model/orientation-fp16.onnx");
+static MODEL: &[u8] = include_bytes!("../model/orientation.bin");
 
 /// `turn`: 0, 90, 180 or 270, the clockwise turn that makes the picture upright.
 /// `confidence`: its probability averaged over the four turned copies, 0..1.
@@ -36,59 +39,49 @@ pub fn decide(v: &Verdict) -> Option<u16> {
     (v.confidence >= ORIENT_MIN_CONFIDENCE).then_some(v.turn)
 }
 
-type Plan = Arc<TypedRunnableModel>;
-
 pub struct Orienter {
-    plan: Plan,
+    net: Net,
 }
 
 static SHARED: OnceLock<Result<Orienter, String>> = OnceLock::new();
 
 impl Orienter {
-    /// Loads and optimizes the embedded model.
+    /// Loads the embedded weights.
     pub fn new() -> Result<Orienter, String> {
-        let plan = tract_onnx::onnx()
-            .model_for_read(&mut std::io::Cursor::new(MODEL))
-            .and_then(|m| m.with_input_fact(0, f32::fact([1, 3, SIDE, SIDE]).into()))
-            .and_then(|m| m.into_optimized())
-            .and_then(|m| m.into_runnable())
-            .map_err(|e| format!("orientation model: {e}"))?;
-        Ok(Orienter { plan })
+        Ok(Orienter { net: Net::from_bytes(MODEL).map_err(|e| format!("orientation model: {e}"))? })
     }
 
-    /// The model, loaded once per process. The plan is `Sync`; each run gets its own state, so
-    /// several threads may judge at once.
+    /// The model, loaded once per process. Running it only reads the weights, so several threads
+    /// may judge at once.
     pub fn shared() -> Result<&'static Orienter, String> {
         SHARED.get_or_init(Orienter::new).as_ref().map_err(Clone::clone)
     }
 
     /// Softmax probabilities of the four classes for one preprocessed input.
-    fn probabilities(&self, input: Vec<f32>) -> Result<[f32; 4], String> {
-        let tensor = Tensor::from_shape(&[1, 3, SIDE, SIDE], &input).map_err(|e| e.to_string())?;
-        let out = self.plan.run(tvec!(tensor.into())).map_err(|e| format!("orientation model: {e}"))?;
-        let view = out[0].to_plain_array_view::<f32>().map_err(|e| e.to_string())?;
-        let logits: Vec<f32> = view.iter().copied().collect();
+    fn probabilities(&self, input: &[f32]) -> Result<[f32; 4], String> {
+        let logits = self.net.run(input, SIDE);
         if logits.len() != 4 {
             return Err(format!("orientation model: {} outputs, expected 4", logits.len()));
         }
         Ok(softmax([logits[0], logits[1], logits[2], logits[3]]))
     }
 
-    /// Judges an 8-bit RGB picture, `rgb.len() == width * height * 3`.
+    /// Judges an 8-bit RGB picture, `rgb.len() == width * height * 3`. The picture is cropped and
+    /// resized once (`shrink`); the four turned copies are turns of that small picture.
     pub fn judge(&self, rgb: &[u8], width: u32, height: u32) -> Result<Verdict, String> {
-        let img: RgbImage = ImageBuffer::from_raw(width, height, rgb.to_vec())
-            .filter(|_| width > 0 && height > 0)
-            .ok_or_else(|| format!("orientation: {width} x {height} does not match {} bytes", rgb.len()))?;
+        if width == 0 || height == 0 || rgb.len() != width as usize * height as usize * 3 {
+            return Err(format!("orientation: {width} x {height} does not match {} bytes", rgb.len()));
+        }
+        let small = shrink(rgb, width, height);
         let mut sum = [0f32; 4];
         for steps in 0..4 {
             let turned = match steps {
-                0 => img.clone(),
-                1 => imageops::rotate90(&img),
-                2 => imageops::rotate180(&img),
-                _ => imageops::rotate270(&img),
+                0 => small.clone(),
+                1 => imageops::rotate90(&small),
+                2 => imageops::rotate180(&small),
+                _ => imageops::rotate270(&small),
             };
-            let (w, h) = turned.dimensions();
-            let p = realign(self.probabilities(preprocess(turned.as_raw(), w, h))?, steps);
+            let p = realign(self.probabilities(&normalize(&turned))?, steps);
             for k in 0..4 {
                 sum[k] += p[k] / 4.0;
             }
@@ -130,25 +123,30 @@ pub fn crop_box(width: u32, height: u32) -> (u32, u32, u32, u32) {
     }
 }
 
-/// The model input for an 8-bit RGB picture: center crop (`crop_box`), resize to 416 x 416
-/// ignoring aspect (triangle filter), center 384 x 384, scaled to 0..1 and normalized per
-/// channel; NCHW `[1, 3, 384, 384]`, flattened.
-pub fn preprocess(rgb: &[u8], width: u32, height: u32) -> Vec<f32> {
+/// The picture the model looks at: center crop (`crop_box`), then resized to `SIDE` x `SIDE`
+/// ignoring aspect (triangle filter).
+fn shrink(rgb: &[u8], width: u32, height: u32) -> RgbImage {
     let img: RgbImage = ImageBuffer::from_raw(width, height, rgb.to_vec()).expect("rgb.len() == width * height * 3");
     let (x, y, w, h) = crop_box(width, height);
     let cropped = imageops::crop_imm(&img, x, y, w, h).to_image();
-    let resized = imageops::resize(&cropped, RESIZE, RESIZE, FilterType::Triangle);
-    let off = (RESIZE - SIDE as u32) / 2;
+    imageops::resize(&cropped, SIDE as u32, SIDE as u32, FilterType::Triangle)
+}
+
+/// A `SIDE` x `SIDE` picture scaled to 0..1 and normalized per channel; channels first, flattened.
+fn normalize(img: &RgbImage) -> Vec<f32> {
     let mut out = vec![0f32; 3 * SIDE * SIDE];
-    for yy in 0..SIDE {
-        for xx in 0..SIDE {
-            let Rgb(px) = *resized.get_pixel(off + xx as u32, off + yy as u32);
-            for c in 0..3 {
-                out[c * SIDE * SIDE + yy * SIDE + xx] = (px[c] as f32 / 255.0 - MEAN[c]) / STD[c];
-            }
+    for (i, Rgb(px)) in img.pixels().enumerate() {
+        for c in 0..3 {
+            out[c * SIDE * SIDE + i] = (px[c] as f32 / 255.0 - MEAN[c]) / STD[c];
         }
     }
     out
+}
+
+/// The model input for an 8-bit RGB picture: `crop_box`, resize to 224 x 224 ignoring aspect
+/// (triangle filter), scaled to 0..1 and normalized per channel; NCHW `[1, 3, 224, 224]`, flattened.
+pub fn preprocess(rgb: &[u8], width: u32, height: u32) -> Vec<f32> {
+    normalize(&shrink(rgb, width, height))
 }
 
 #[cfg(test)]
@@ -183,7 +181,7 @@ mod tests {
             }
         }
         let out = preprocess(&rgb, w, h);
-        assert_eq!(out.len(), 3 * 384 * 384);
+        assert_eq!(out.len(), 3 * 224 * 224);
         for c in 0..3 {
             let white = (1.0 - MEAN[c]) / STD[c];
             assert!(out[c * SIDE * SIDE..(c + 1) * SIDE * SIDE].iter().all(|v| (v - white).abs() < 1e-5), "channel {c}");
@@ -194,7 +192,7 @@ mod tests {
     fn preprocess_mid_gray_normalizes_per_channel() {
         let rgb = vec![128u8; 600 * 400 * 3];
         let out = preprocess(&rgb, 600, 400);
-        assert_eq!(out.len(), 3 * 384 * 384);
+        assert_eq!(out.len(), 3 * 224 * 224);
         let expect = [(128.0 / 255.0 - 0.485) / 0.229, (128.0 / 255.0 - 0.456) / 0.224, (128.0 / 255.0 - 0.406) / 0.225];
         for c in 0..3 {
             let v = out[c * SIDE * SIDE + 1000];
@@ -205,10 +203,30 @@ mod tests {
 
     #[test]
     fn decide_threshold() {
-        assert_eq!(decide(&Verdict { turn: 90, confidence: 0.74 }), None);
-        assert_eq!(decide(&Verdict { turn: 90, confidence: 0.75 }), Some(90));
+        assert_eq!(decide(&Verdict { turn: 90, confidence: 0.85 }), None);
+        assert_eq!(decide(&Verdict { turn: 90, confidence: 0.86 }), Some(90));
         assert_eq!(decide(&Verdict { turn: 270, confidence: 1.0 }), Some(270));
     }
+
+    /// The Rust forward pass gives onnxruntime's logits (on the reference ONNX with the same
+    /// weights, `training/ref_logits.py`) for two synthetic inputs.
+    #[test]
+    fn net_matches_reference_logits() {
+        let net = Net::from_bytes(MODEL).unwrap();
+        let n = 3 * SIDE * SIDE;
+        let inputs: [Vec<f32>; 2] = [
+            (0..n).map(|i| (2.0 * (0.001 * i as f64).sin()) as f32).collect(),
+            (0..n).map(|i| (1.5 * (0.0007 * i as f64).cos()) as f32).collect(),
+        ];
+        for (input, want) in inputs.iter().zip(REFERENCE_LOGITS) {
+            let got = net.run(input, SIDE);
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 1e-3, "{got:?} vs {want:?}");
+            }
+        }
+    }
+
+    const REFERENCE_LOGITS: [[f32; 4]; 2] = [[-0.140535, 0.525069, -0.572397, 0.857395], [-0.503817, 0.592607, -0.255185, 0.741336]];
 
     #[test]
     fn judge_refuses_a_wrong_buffer() {
