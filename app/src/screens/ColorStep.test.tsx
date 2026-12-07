@@ -6,9 +6,13 @@ import { useStore, initialState } from "../store";
 import ColorStep from "./ColorStep";
 import { setPlatform } from "../lib/platform";
 
+const flags = vi.hoisted(() => ({ internals: true }));
+vi.mock("../lib/internals", () => ({ internals: () => flags.internals }));
+
 beforeEach(async () => {
   resetMock();
   localStorage.clear();
+  flags.internals = true;
   const roll = await mockApi.getRoll("roll-1");
   useStore.setState({ ...initialState, screen: "color", roll, selectedFrameId: "f1", selectedIds: ["f1"] });
 });
@@ -48,12 +52,12 @@ describe("ColorStep", () => {
     expect(readout("Exposure")).toHaveTextContent("+0.50");
   });
 
-  it("previews a Vividness drag with an override and saves the roll once after the debounce", async () => {
+  it("previews a Contrast drag with an override and saves the roll once after the debounce", async () => {
     const view = vi.spyOn(mockApi, "renderView");
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     tab("Whole roll");
-    const s = screen.getByRole("slider", { name: "Vividness" });
+    const s = screen.getByRole("slider", { name: "Contrast" });
     fireEvent.change(s, { target: { value: "2" } });
     fireEvent.change(s, { target: { value: "3" } });
     fireEvent.keyUp(s, { key: "ArrowRight" });
@@ -67,7 +71,7 @@ describe("ColorStep", () => {
     expect(save).toHaveBeenCalledTimes(1);
     expect(screen.getByText("+3.0 roll 0.0 frame")).toBeInTheDocument();
     const last = lastOf(useStore.getState().history);
-    expect(last.label).toBe("Roll · Vividness");
+    expect(last.label).toBe("Roll · Contrast");
     expect(last.detail).toBe("+3.0");
   });
 
@@ -80,16 +84,13 @@ describe("ColorStep", () => {
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     tab("Whole roll");
-    click("Black and white points");
+    click("Levels");
     await waitFor(() => expect(readout("Red black")).toHaveTextContent("0.280"));
-    expect(screen.getByText("Clip ▲ 1.8%")).toHaveClass("warn");
-    expect(screen.getByText("Clip ▲ 1.1%")).not.toHaveClass("warn");
     slide("Red black", "0.3");
     await waitFor(() => expect(save).toHaveBeenCalled());
     const saved = lastOf(save.mock.calls)[1];
     expect(saved.black_trim[0]).toBeCloseTo(0.02, 6);
     expect(saved.black_trim[1]).toBe(0);
-    expect(screen.getByText("trim +.020")).toBeInTheDocument();
     expect(lastOf(useStore.getState().history).label).toBe("Roll · Red black pt");
   });
 
@@ -108,7 +109,7 @@ describe("ColorStep", () => {
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     tab("Whole roll");
-    click("Black and white points");
+    click("Levels");
     await waitFor(() => expect(readout("Green white")).toHaveTextContent("0.750"));
     slide("Green white", "0.2");
     await waitFor(() => expect(save).toHaveBeenCalled());
@@ -121,22 +122,22 @@ describe("ColorStep", () => {
 
   it("has no typed fields with every section open", async () => {
     render(<ColorStep />);
-    for (const name of ["Black and white points", "Scan details", "History", "Tuning"]) click(name);
+    for (const name of ["Levels", "Scan details", "History", "Tuning"]) click(name);
     await waitFor(() => expect(screen.getByRole("slider", { name: "Edge percentile" })).toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("slider", { name: "Red black" })).toBeInTheDocument());
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
   });
 
-  it("Auto points zeros the trims with a history entry, and Undo restores them through the Api", async () => {
+  it("Auto levels zeros the trims with a history entry, and Undo restores them through the Api", async () => {
     const trimmed: Adjust = { ...zero, black_trim: [0.01, -0.02, 0], white_trim: [0, 0.005, -0.006] };
     useStore.setState((s) => ({ roll: { ...s.roll!, adjust: trimmed } }));
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     tab("Whole roll");
-    choose("Auto points");
+    choose("Auto levels");
     await waitFor(() => expect(save).toHaveBeenCalledWith("roll-1", zero));
-    expect(lastOf(useStore.getState().history).label).toBe("Roll · Auto points");
+    expect(lastOf(useStore.getState().history).label).toBe("Roll · Auto levels");
     click("Undo");
     await waitFor(() => expect(save).toHaveBeenLastCalledWith("roll-1", trimmed));
     expect(useStore.getState().roll!.adjust).toEqual(trimmed);
@@ -147,7 +148,7 @@ describe("ColorStep", () => {
     const save = vi.spyOn(mockApi, "setRollAdjust");
     render(<ColorStep />);
     tab("Whole roll");
-    const s = screen.getByRole("slider", { name: "Vividness" });
+    const s = screen.getByRole("slider", { name: "Contrast" });
     fireEvent.change(s, { target: { value: "3" } });
     fireEvent.keyUp(s, { key: "ArrowRight" });
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -166,13 +167,13 @@ describe("ColorStep", () => {
     }));
     render(<ColorStep />);
     openMore();
-    expect(menuItem("Sync to selected frames")).toBeDisabled();
+    expect(menuItem("Sync settings")).toBeDisabled();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     fireEvent.click(screen.getByRole("option", { name: "Frame 02" }), { metaKey: true });
     fireEvent.click(screen.getByRole("option", { name: "Frame 03" }), { metaKey: true });
     act(() => useStore.getState().selectFrame("f1"));
     const spy = vi.spyOn(mockApi, "setFrameAdjust");
-    choose("Sync to selected frames");
+    choose("Sync settings");
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
     expect(spy).toHaveBeenCalledWith("roll-1", "f2", f1);
     expect(spy).toHaveBeenCalledWith("roll-1", "f3", f1);
@@ -184,7 +185,7 @@ describe("ColorStep", () => {
     await waitFor(() => expect(spy).toHaveBeenCalled());
     expect(views(spy).every((v) => !v.clipping)).toBe(true);
     openMore();
-    fireEvent.click(menuToggle("Clipping overlay"));
+    fireEvent.click(menuToggle("Exposure warning"));
     await waitFor(() => expect(views(spy).some((v) => v.clipping && v.mode === "positive")).toBe(true));
     fireEvent.keyDown(window, { key: "\\" });
     await waitFor(() => expect(lastOf(views(spy)).mode).toBe("negative"));
@@ -332,13 +333,13 @@ describe("ColorStep", () => {
   it("keeps the less-used tools in the More menu, not the toolbar", () => {
     render(<ColorStep />);
     const bar = screen.getByRole("toolbar", { name: "Color tools" });
-    for (const name of [/Clipping/, /^Grid/, /Readout/, /^Copy/, /^Paste/, /^Sync/, /Auto points/, /^Reset/]) {
+    for (const name of [/Exposure warning/, /^Grid/, /Readout/, /^Copy/, /^Paste/, /^Sync/, /Auto levels/, /^Reset/]) {
       expect(within(bar).queryByRole("button", { name })).toBeNull();
     }
     openMore();
-    for (const name of ["Clipping overlay", "Grid", "Pixel readout", "Show negative"]) expect(menuToggle(name)).toBeInTheDocument();
+    for (const name of ["Exposure warning", "Grid", "Pixel readout", "Show negative"]) expect(menuToggle(name)).toBeInTheDocument();
     expect(within(screen.getByRole("menu")).queryByRole("menuitemcheckbox", { name: /Zoom/ })).toBeNull();
-    for (const name of ["Copy settings", "Paste settings", "Sync to selected frames", "Auto points", "Reset frame"]) expect(menuItem(name)).toBeInTheDocument();
+    for (const name of ["Copy settings", "Paste settings", "Sync settings", "Auto levels", "Reset frame"]) expect(menuItem(name)).toBeInTheDocument();
   });
 
   it("J toggles clipping with the menu closed, and the menu shows it checked with a dot on More", async () => {
@@ -349,7 +350,7 @@ describe("ColorStep", () => {
     await waitFor(() => expect(views(spy).some((v) => v.clipping)).toBe(true));
     expect(container.querySelector(".menu-dot")).not.toBeNull();
     openMore();
-    expect(menuToggle("Clipping overlay")).toHaveAttribute("aria-checked", "true");
+    expect(menuToggle("Exposure warning")).toHaveAttribute("aria-checked", "true");
   });
 
   it("N shows the negative", async () => {
@@ -360,14 +361,28 @@ describe("ColorStep", () => {
     await waitFor(() => expect(lastOf(views(spy)).mode).toBe("negative"));
   });
 
+  it("a shipped build shows nothing of the method: no Tuning, no clip wording, Lightroom's slider order", async () => {
+    flags.internals = false;
+    render(<ColorStep />);
+    expect(screen.queryByRole("button", { name: "Tuning" })).toBeNull();
+    for (const name of ["Levels", "Scan details", "History"]) click(name);
+    await waitFor(() => expect(readout("Red black")).toBeInTheDocument());
+    openMore();
+    expect(document.body.textContent).not.toMatch(/clip|percentile|trim|confidence|tuning/i);
+    const names = screen.getAllByRole("slider").slice(0, 7).map((el) => el.getAttribute("aria-label"));
+    expect(names).toEqual(["Temperature", "Tint", "Exposure", "Contrast", "Brightness", "Whites", "Blacks"]);
+    expect(screen.getByText("White balance")).toBeInTheDocument();
+    expect(screen.getByText("Tone")).toBeInTheDocument();
+  });
+
   it("starts with points, scan details and history closed and the main sliders visible", () => {
     render(<ColorStep />);
-    for (const name of ["Black and white points", "Scan details", "History", "Tuning"]) {
+    for (const name of ["Levels", "Scan details", "History", "Tuning"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute("aria-expanded", "false");
     }
     expect(screen.queryByRole("slider", { name: "Red black" })).toBeNull();
     expect(screen.queryByText("Camera")).toBeNull();
-    for (const name of ["Exposure", "Whites", "Blacks", "Brightness", "Temperature", "Tint", "Vividness"]) {
+    for (const name of ["Exposure", "Whites", "Blacks", "Brightness", "Temperature", "Tint", "Contrast"]) {
       expect(screen.getByRole("slider", { name })).toBeInTheDocument();
     }
     click("History");
@@ -513,7 +528,7 @@ describe("ColorStep Whites and Blacks", () => {
 
   it("moves the shown points with the trims (mock analysis follows them)", async () => {
     render(<ColorStep />);
-    click("Black and white points");
+    click("Levels");
     await waitFor(() => expect(readout("Red white")).toHaveTextContent("0.900"));
     slide("Whites", "10");
     await waitFor(() => expect(readout("Red white")).toHaveTextContent("0.880"));

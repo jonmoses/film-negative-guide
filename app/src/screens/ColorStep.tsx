@@ -16,6 +16,7 @@ import { percent } from "../lib/zoom";
 import Viewer, { type ViewMode, type Zoom } from "./color/Viewer";
 import { CHANNELS, PointsTable, type Point } from "./color/PointsTable";
 import TuningPanel from "./color/TuningPanel";
+import { internals } from "../lib/internals";
 import { levelOf, withLevel } from "./color/levels";
 import "./color/color.css";
 
@@ -40,11 +41,14 @@ const HIST_MODES: { value: HistogramMode; label: string }[] = [
 ];
 interface SliderDef { key: SliderKey; label: string; min: number; max: number; step: number; decimals: number }
 const EXPOSURE: SliderDef = { key: "exposure", label: "Exposure", min: -3, max: 3, step: 0.05, decimals: 2 };
-const SLIDERS: SliderDef[] = [
-  { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1, decimals: 0 },
+const WHITE_BALANCE: SliderDef[] = [
   { key: "temperature", label: "Temperature", min: -100, max: 100, step: 1, decimals: 0 },
   { key: "tint", label: "Tint", min: -100, max: 100, step: 1, decimals: 0 },
-  { key: "vividness", label: "Vividness", min: -10, max: 10, step: 0.1, decimals: 1 },
+];
+// "Contrast" is the stored `vividness`: it moves the black and white points together.
+const TONE: SliderDef[] = [
+  { key: "vividness", label: "Contrast", min: -10, max: 10, step: 0.1, decimals: 1 },
+  { key: "brightness", label: "Brightness", min: -100, max: 100, step: 1, decimals: 0 },
 ];
 const key = (title: string) => sectionKey("color", title);
 
@@ -91,8 +95,6 @@ function isEditable(target: EventTarget | null): boolean {
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
-
-const addTriple = (a: Triple, b: Triple): Triple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 /** Whites and Blacks: each is a view of the three white or black trims moved together. */
 const LEVELS: { key: Level; label: string; field: "white_trim" | "black_trim" }[] = [
@@ -284,7 +286,7 @@ export default function ColorStep() {
   const autoPoints = () => {
     const a = storedAdjust(scope);
     if (!a || !frameId) return;
-    commit(scope, frameId, "Auto points", "", { ...a, black_trim: [0, 0, 0], white_trim: [0, 0, 0] });
+    commit(scope, frameId, "Auto levels", "", { ...a, black_trim: [0, 0, 0], white_trim: [0, 0, 0] });
   };
 
   const reset = () => {
@@ -403,7 +405,7 @@ export default function ColorStep() {
     "shift+mod+z": () => void redo(),
     "mod+c": copy,
     "mod+v": paste,
-    "shift+mod+t": toggleTuning,
+    ...(internals() ? { "shift+mod+t": toggleTuning } : {}),
   };
   const keysRef = useRef(keys);
   keysRef.current = keys;
@@ -448,8 +450,6 @@ export default function ColorStep() {
   const rollAdjust = roll.adjust;
   const frameAdjust = frame?.adjust ?? ZERO;
   const values = scope === "roll" ? rollAdjust : frameAdjust;
-  const blackTrim = addTriple(rollAdjust.black_trim, frameAdjust.black_trim);
-  const whiteTrim = addTriple(rollAdjust.white_trim, frameAdjust.white_trim);
   const status = frame ? statusOf(frame) : null;
   const g = frame?.geometry;
   const tuning = settings?.tuning;
@@ -473,16 +473,16 @@ export default function ColorStep() {
   );
 
   const more: MenuItem[] = [
-    { kind: "toggle", label: "Clipping overlay", hint: "J", checked: clipping, onSelect: () => setClipping((v) => !v) },
+    { kind: "toggle", label: "Exposure warning", hint: "J", checked: clipping, onSelect: () => setClipping((v) => !v) },
     { kind: "toggle", label: "Grid", hint: "G", checked: grid, onSelect: () => setGrid((v) => !v) },
     { kind: "toggle", label: "Pixel readout", hint: "I", checked: readout, onSelect: () => setReadout((v) => !v) },
     { kind: "toggle", label: "Show negative", hint: "N", checked: view === "negative", onSelect: () => setView((v) => (v === "negative" ? "positive" : "negative")) },
     { kind: "separator" },
     { label: "Copy settings", hint: keyLabel("mod+C"), onSelect: copy, disabled: !frame },
     { label: "Paste settings", hint: keyLabel("mod+V"), onSelect: paste, disabled: !frame || !clipboard },
-    { label: "Sync to selected frames", onSelect: () => void syncToSelected(), disabled: others.length === 0 },
+    { label: "Sync settings", onSelect: () => void syncToSelected(), disabled: others.length === 0 },
     { kind: "separator" },
-    { label: "Auto points", onSelect: autoPoints, disabled: !frame },
+    { label: "Auto levels", onSelect: autoPoints, disabled: !frame },
     { label: scope === "roll" ? "Reset roll" : "Reset frame", onSelect: reset, disabled: !frame },
     ...details.items,
   ];
@@ -579,7 +579,12 @@ export default function ColorStep() {
             </div>
           </section>
           <Section title="Adjust">
+            <h4 className="cs-sub">White balance</h4>
+            {WHITE_BALANCE.map(renderSlider)}
+            <hr className="cs-sep" />
+            <h4 className="cs-sub">Tone</h4>
             {renderSlider(EXPOSURE)}
+            {TONE.map(renderSlider)}
             {LEVELS.map((l) => (
               <Slider
                 key={`${scope}-${frameId}-${l.key}`}
@@ -595,12 +600,10 @@ export default function ColorStep() {
                 onCommit={(v) => levelCommit(l.field, l.label, v)}
               />
             ))}
-            <hr className="cs-sep" />
-            {SLIDERS.map(renderSlider)}
           </Section>
-          <Section title="Black and white points" collapsible defaultOpen={false} storageKey={key("Black and white points")}>
-            <PointsTable view={analysis} blackTrim={blackTrim} whiteTrim={whiteTrim} onChange={pointChange} onCommit={pointCommit} />
-            <p className="cs-note">{`Drag a point; double-click returns it to auto. ${scope === "roll" ? "Amber" : "Red"} is your trim on top of auto.`}</p>
+          <Section title="Levels" collapsible defaultOpen={false} storageKey={key("Levels")}>
+            <PointsTable view={analysis} onChange={pointChange} onCommit={pointCommit} />
+            <p className="cs-note">Double-click a slider to reset it.</p>
           </Section>
           <Section
             title="Scan details"
@@ -618,8 +621,7 @@ export default function ColorStep() {
                 ["Sensor", frame && ready ? `${frame.width} × ${frame.height}` : "—"],
                 ["Frame", size ? `${size[0]} × ${size[1]}` : "—"],
                 ["File", frame ? fileOf(frame) : "—"],
-                ["Edges", status?.label ?? "—"],
-                ["Confidence", g && ready ? g.confidence.toFixed(2) : "—"],
+                ["Crop", status?.label ?? "—"],
                 ["Rotation", g && ready ? `${g.rotation}°` : "—"],
                 ["Inset", g && ready ? `${(g.inset * 100).toFixed(1)}%` : "—"],
                 ["Straighten", g && ready ? `${signed(g.straighten, 1)}°` : "—"],
@@ -644,9 +646,11 @@ export default function ColorStep() {
               ))}
             </ul>
           </Section>
-          <Section title="Tuning" aside={keyLabel("shift+mod+T")} collapsible open={tuningOpen} onOpenChange={toggleTuning}>
-            <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />
-          </Section>
+          {internals() && (
+            <Section title="Tuning" aside={keyLabel("shift+mod+T")} collapsible open={tuningOpen} onOpenChange={toggleTuning}>
+              <TuningPanel view={analysis} onTuned={() => { setRefresh((n) => n + 1); setVersion((v) => v + 1); }} />
+            </Section>
+          )}
           <button type="button" className="tool pan-end" onClick={() => leaving("export")}>Next: Export</button>
         </Panel>
       </div>
@@ -666,8 +670,7 @@ export default function ColorStep() {
         left={[
           `${zoomLabel} · ${size ? `${size[0]} × ${size[1]}` : "—"} px`,
           "sRGB · 16-bit",
-          `Clip rule: ${tuning?.clip_rule ?? "—"}`,
-          `Edge percentile ${tuning ? tuning.edge_percentile.toFixed(2) : "—"}`,
+          ...(internals() ? [`Clip rule: ${tuning?.clip_rule ?? "—"}`, `Edge percentile ${tuning ? tuning.edge_percentile.toFixed(2) : "—"}`] : []),
           `Render ${renderMs ?? "—"} ms`,
           full ? "Preview: full quality" : "Preview: fast",
         ]}

@@ -14,7 +14,7 @@ const view: AnalysisView = {
 const setup = () => {
   const onChange = vi.fn();
   const onCommit = vi.fn();
-  render(<PointsTable view={view} blackTrim={[0.02, 0, 0]} whiteTrim={[0, 0, 0]} onChange={onChange} onCommit={onCommit} />);
+  render(<PointsTable view={view} onChange={onChange} onCommit={onCommit} />);
   return { onChange, onCommit, slider: screen.getByRole("slider", { name: "Red black" }) };
 };
 
@@ -27,8 +27,7 @@ describe("PointsTable", () => {
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
     expect(screen.getByLabelText("Red black value")).toHaveTextContent("0.300");
-    expect(screen.getByText("trim +.020")).toBeInTheDocument();
-    expect(screen.getByText("Clip ▲ 1.8%")).toHaveClass("warn");
+    expect(document.body.textContent).not.toMatch(/clip|trim/i);
   });
 
   it("moving Red black commits the new point against the shown one", () => {
