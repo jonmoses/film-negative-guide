@@ -261,7 +261,7 @@ export default function FrameStep() {
     replaceGeometry(f.id, g);
     if (!same(g, f.geometry)) {
       pushHistory({
-        label: `Frame ${index2(index)} · Re-detect`,
+        label: `Frame ${index2(index)} · Auto crop`,
         detail: g.confidence.toFixed(2),
         undo: { kind: "geometry", frameId: f.id, geometry: f.geometry },
         redo: { kind: "geometry", frameId: f.id, geometry: g },
@@ -377,8 +377,8 @@ export default function FrameStep() {
     { kind: "toggle", label: "Loupe", hint: "L", checked: loupe, onSelect: () => setLoupe((v) => !v) },
     { kind: "toggle", label: "Thirds", hint: "G", checked: thirds, onSelect: () => setThirds((v) => !v) },
     { kind: "separator" },
-    { label: "Re-detect", hint: "D", onSelect: () => void redetect(), disabled: !ready },
-    { label: "Re-detect all", onSelect: () => void redetectAll() },
+    { label: "Auto crop", hint: "D", onSelect: () => void redetect(), disabled: !ready },
+    { label: "Auto crop all", onSelect: () => void redetectAll() },
     { label: "Apply to all frames", onSelect: () => void applyToAll(), disabled: !ready },
     { kind: "separator" },
     { label: "Auto-rotate roll", onSelect: () => void autoRotate(), disabled: rotating || !!job || done.length === 0 },
@@ -484,11 +484,10 @@ export default function FrameStep() {
           </div>
         </div>
         <Panel side="right">
-          <Section title="Detection" aside={status ? <span className={status.className}>{status.label}</span> : undefined}>
+          <Section title="Crop" aside={status ? <span className={status.className}>{status.label}</span> : undefined}>
             <KeyValue
               rows={[
                 ["Status", status?.label ?? "—"],
-                ["Confidence", frame && ready ? frame.geometry.confidence.toFixed(2) : "—"],
               ]}
             />
           </Section>

@@ -36,6 +36,8 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 - One typeface, IBM Plex Sans, at 11, 13 or 15px (larger only for a screen title or countdown); numbers use tabular figures, not a monospace font. No italics, no uppercase labels.
 - Less-used controls live in each screen's More menu.
 - Adjustments are never typed: sliders (later curves) only; values are read-only readouts.
+- No label, hint or message names the conversion method (clipping, percentiles, histogram edges, trims, detection confidence). Labels follow Lightroom Classic, then Capture One. The Tuning section and its status-bar readouts show only in development builds (`lib/internals.ts`).
+- The "Contrast" slider is the stored `vividness`.
 
 ## Platforms
 - macOS and Windows x64 are both first-class; a feature is not done until it works on both. CI (`.github/workflows/ci.yml`) tests both and builds the Windows installer.

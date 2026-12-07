@@ -88,4 +88,4 @@
 .cv-pt.cb .sld > label::before { background: var(--ch-b); }
 .cv-pt .sld > label { color: var(--ink); white-space: nowrap; }
 .cv-pt .note { display: flex; gap: 10px; }
-.cv-trim { color: var(--scope, var(--red)); }
+.cs-sub { margin: 0 0 2px; font: 400 11px var(--font-sans); color: var(--dim); }

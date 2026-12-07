@@ -148,15 +148,15 @@ describe("FrameStep", () => {
     expect(spy.mock.calls[spy.mock.calls.length - 1][2].flip_h).toBe(false);
   });
 
-  it("keeps Loupe, Thirds, Re-detect, Re-detect all and Apply to all in the More menu", () => {
+  it("keeps Loupe, Thirds, Auto crop, Auto crop all and Apply to all in the More menu", () => {
     render(<FrameStep />);
     const bar = screen.getByRole("toolbar", { name: "Frame tools" });
-    for (const name of [/Loupe/, /Thirds/, /Re-detect/, /Apply to all/]) expect(within(bar).queryByRole("button", { name })).toBeNull();
+    for (const name of [/Loupe/, /Thirds/, /Auto crop/, /Apply to all/]) expect(within(bar).queryByRole("button", { name })).toBeNull();
     openMore();
     expect(menuToggle("Loupe")).toHaveAttribute("aria-checked", "true");
     expect(menuToggle("Thirds")).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("menu")).queryByRole("menuitemcheckbox", { name: /Zoom/ })).toBeNull();
-    for (const name of ["Re-detect", "Re-detect all", "Apply to all frames"]) expect(menuItem(name)).toBeInTheDocument();
+    for (const name of ["Auto crop", "Auto crop all", "Apply to all frames"]) expect(menuItem(name)).toBeInTheDocument();
   });
 
   it("shows the Check rotation chip and filmstrip dot only for frames the detector was unsure of", async () => {
@@ -230,11 +230,11 @@ describe("FrameStep", () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith("roll-1", "f1"));
   });
 
-  it("Re-detect all from the menu re-detects every processed frame", async () => {
+  it("Auto crop all from the menu re-detects every processed frame", async () => {
     const spy = vi.spyOn(mockApi, "redetectFrame");
     render(<FrameStep />);
     openMore();
-    fireEvent.click(menuItem("Re-detect all"));
+    fireEvent.click(menuItem("Auto crop all"));
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(11));
   });
 
