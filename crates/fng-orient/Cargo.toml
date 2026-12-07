@@ -5,8 +5,6 @@ edition = "2021"
 description = "Tells which way up a picture is (Film Negative Guide auto-rotate)"
 
 [dependencies]
-# Pure Rust ONNX runtime (MIT OR Apache-2.0); pinned because the model was checked against it.
-tract-onnx = { version = "=0.23.11", default-features = false }
 image = { version = "0.25", default-features = false }
 
 [dev-dependencies]
