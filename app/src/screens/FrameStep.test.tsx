@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-li
 import { mockApi, resetMock } from "../api/mock";
 import { useStore, initialState } from "../store";
 import FrameStep from "./FrameStep";
+import { setRootScale } from "../lib/fit";
 
 const open = async (rollId: string, frameId: string) => {
   const roll = await mockApi.getRoll(rollId);
@@ -251,6 +252,8 @@ describe("FrameStep", () => {
 // preview is 1600 x 1066.7, so Fit is 0.625 and the picture sits at 18, 34.7, 1000 x 666.7.
 describe("FrameStep zoom", () => {
   const STAGE = { w: 1036, h: 736 };
+  /** The root's scale: 1 on a desktop, below 1 on an iPad. */
+  let S = 1;
   const stageEl = () => document.querySelector(".fs-stage") as HTMLElement;
   /** The editor's box on screen: Fit pinned inside the padding; zoomed, its size at the padding less the scroll. */
   const svgRect = () => {
@@ -271,11 +274,13 @@ describe("FrameStep zoom", () => {
       return this.classList.contains("fs-stage") ? STAGE.h : 0;
     });
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const r = this.classList.contains("fs-stage")
+      const l = this.classList.contains("fs-stage")
         ? { left: 0, top: 0, width: STAGE.w, height: STAGE.h }
         : this.classList.contains("corner-editor")
           ? svgRect()
           : { left: 0, top: 0, width: 0, height: 0 };
+      // Client rects are in screen pixels: the layout box times the root's scale.
+      const r = { left: l.left * S, top: l.top * S, width: l.width * S, height: l.height * S };
       return { ...r, x: r.left, y: r.top, right: r.left + r.width, bottom: r.top + r.height, toJSON: () => r } as DOMRect;
     });
   });
@@ -355,6 +360,64 @@ describe("FrameStep zoom", () => {
     expect(y).toBeCloseTo(0.15, 3);
     delete (SVGElement.prototype as { getScreenCTM?: unknown }).getScreenCTM;
     vi.unstubAllGlobals();
+  });
+
+  describe("under a scaled root", () => {
+    beforeEach(() => {
+      S = 0.5;
+      setRootScale(S);
+    });
+    afterEach(() => {
+      S = 1;
+      setRootScale(1);
+    });
+
+    it("a pan of N screen pixels scrolls the stage N / scale layout pixels", async () => {
+      render(<FrameStep />);
+      await waitFor(() => expect(screen.getByText(/^Fit · 63% · /)).toBeInTheDocument());
+      click("100%");
+      const st = stageEl();
+      const fe = document.querySelector(".fe") as HTMLElement;
+      const left0 = st.scrollLeft;
+      const top0 = st.scrollTop;
+      fireEvent.pointerDown(fe, { pointerId: 1, button: 0, clientX: 300, clientY: 200 });
+      fireEvent.pointerMove(fe, { pointerId: 1, clientX: 250, clientY: 180 });
+      fireEvent.pointerUp(fe, { pointerId: 1, clientX: 250, clientY: 180 });
+      expect(st.scrollLeft).toBeCloseTo(left0 + 100, 6);
+      expect(st.scrollTop).toBeCloseTo(top0 + 40, 6);
+    });
+
+    it("the wheel zooms about the point under the pointer", async () => {
+      render(<FrameStep />);
+      const level = () => screen.getByLabelText("Zoom level").textContent;
+      await waitFor(() => expect(screen.getByText(/^Fit · 63% · /)).toBeInTheDocument());
+      // A quarter of the way across, half way down the picture, in screen pixels.
+      const at = { x: (18 + 250) * S, y: (34.67 + 333.33) * S };
+      fireEvent.wheel(stageEl(), { deltaY: -100, clientX: at.x, clientY: at.y });
+      await waitFor(() => expect(level()).toBe("78%"));
+      const l = svgRect();
+      const r = { left: l.left * S, top: l.top * S, width: l.width * S, height: l.height * S };
+      expect(Math.abs((at.x - r.left) / r.width - 0.25) * l.width).toBeLessThan(1);
+      expect(Math.abs((at.y - r.top) / r.height - 0.5) * l.height).toBeLessThan(1);
+    });
+
+    it("zooming with the keys keeps the view's center put", async () => {
+      render(<FrameStep />);
+      const level = () => screen.getByLabelText("Zoom level").textContent;
+      await waitFor(() => expect(screen.getByText(/^Fit · 63% · /)).toBeInTheDocument());
+      fireEvent.keyDown(window, { key: "1" });
+      expect(level()).toBe("100%");
+      const center = () => {
+        const l = svgRect();
+        return [(STAGE.w / 2 - l.left) / l.width, (STAGE.h / 2 - l.top) / l.height];
+      };
+      const c0 = center();
+      fireEvent.keyDown(window, { key: "=" });
+      expect(level()).toBe("150%");
+      const c1 = center();
+      expect(Math.abs(c1[0] - c0[0]) * svgRect().width).toBeLessThan(1);
+      expect(Math.abs(c1[1] - c0[1]) * svgRect().height).toBeLessThan(1);
+    });
   });
 });
 

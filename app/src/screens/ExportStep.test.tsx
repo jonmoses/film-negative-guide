@@ -333,7 +333,8 @@ describe("ExportStep", () => {
 
   it("on iPad: Save to Photos is on by default and saves the exported files", async () => {
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
-    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/docs/Exports", files: ["/docs/Exports/a.jpg"], canceled: false });
+    // The backend returns bare file names next to the folder they were written to.
+    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/docs/Exports", files: ["a.jpg"], canceled: false });
     const save = vi.spyOn(mockApi, "saveToPhotos");
     render(<ExportStep />);
     expect(screen.getByRole("button", { name: "Save to Photos" })).toHaveAttribute("aria-pressed", "true");
@@ -347,7 +348,7 @@ describe("ExportStep", () => {
     expect(screen.queryByRole("button", { name: "Save to Photos" })).toBeNull();
     cleanup();
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
-    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/docs/Exports", files: ["/docs/Exports/a.jpg"], canceled: false });
+    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/docs/Exports", files: ["a.jpg"], canceled: false });
     const save = vi.spyOn(mockApi, "saveToPhotos");
     render(<ExportStep />);
     click("Save to Photos");

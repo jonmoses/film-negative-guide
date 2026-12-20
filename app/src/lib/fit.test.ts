@@ -8,3 +8,13 @@ describe("fitScale", () => {
     expect(fitScale(1180, 820)).toBe(1);
   });
 });
+
+describe("rootScale", () => {
+  it("is 1 until a scale is applied, then the applied scale", async () => {
+    const { rootScale, setRootScale } = await import("./fit");
+    expect(rootScale()).toBe(1);
+    setRootScale(0.8);
+    expect(rootScale()).toBe(0.8);
+    setRootScale(1);
+  });
+});

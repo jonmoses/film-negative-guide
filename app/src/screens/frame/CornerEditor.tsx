@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import type { Geometry, Point } from "../../api";
+import { rootScale } from "../../lib/fit";
 import { moveCorner } from "../../lib/geometry";
 import { fitScale, scaleOf, scrollFor, toggleFit, type Vec, type Zoom } from "../../lib/zoom";
 import { useWheel, wheelZoom } from "../../ui";
@@ -81,7 +82,8 @@ export default function CornerEditor({
     const st = stageRef.current;
     if (!st) return;
     const r = st.getBoundingClientRect();
-    viewCenter.current = pictureAt(r.left + st.clientWidth / 2, r.top + st.clientHeight / 2) ?? viewCenter.current;
+    const k = rootScale();
+    viewCenter.current = pictureAt(r.left + (st.clientWidth / 2) * k, r.top + (st.clientHeight / 2) * k) ?? viewCenter.current;
   };
 
   // A passive effect: the stage's ref is attached after this component's layout effects run.
@@ -123,7 +125,8 @@ export default function CornerEditor({
     if (next === zoomRef.current.zoom || !st) return;
     const p = pictureAt(cx, cy);
     const r = st.getBoundingClientRect();
-    if (p) pending.current = { p, a: [cx - r.left, cy - r.top] };
+    const k = rootScale();
+    if (p) pending.current = { p, a: [(cx - r.left) / k, (cy - r.top) / k] };
     zoomRef.current = { ...zoomRef.current, zoom: next };
     onZoom?.(next);
   };
@@ -144,8 +147,10 @@ export default function CornerEditor({
     const p = panning.current;
     const st = stageRef.current;
     if (!p || p.id !== e.pointerId || !st) return;
-    st.scrollLeft = p.left - (e.clientX - p.x);
-    st.scrollTop = p.top - (e.clientY - p.y);
+    // Pointer deltas are in screen pixels, scroll offsets in layout pixels.
+    const k = rootScale();
+    st.scrollLeft = p.left - (e.clientX - p.x) / k;
+    st.scrollTop = p.top - (e.clientY - p.y) / k;
   };
   const onPanUp = (e: PointerEvent<HTMLDivElement>) => {
     if (panning.current?.id === e.pointerId) panning.current = null;

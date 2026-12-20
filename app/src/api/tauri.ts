@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { isIPad, joinPath } from "../lib/platform";
 import type { Api, Progress } from "./types";
 
@@ -40,7 +40,8 @@ export const tauriApi: Api = {
     const out = await invoke<{ saved: number }>("plugin:fng-ios|save_to_photos", { paths });
     return out.saved;
   },
-  revealPath: (path) => revealItemInDir(path),
+  // iPad has no file manager to reveal in: open the folder in Files through its URL scheme.
+  revealPath: (path) => (isIPad() ? openUrl(`shareddocuments://${encodeURI(path)}`) : revealItemInDir(path)),
   importFiles: (paths, target, onProgress) =>
     withProgress("import-progress", onProgress, () => invoke("import_files", { paths, target })),
   async getScanPreview(rollId, frameId) {

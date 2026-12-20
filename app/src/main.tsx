@@ -6,7 +6,7 @@ import "@fontsource/ibm-plex-sans/600.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import { LightsOnApp } from "./App";
-import { fitScale } from "./lib/fit";
+import { fitScale, setRootScale } from "./lib/fit";
 
 const root = document.getElementById("root") as HTMLElement;
 
@@ -14,6 +14,7 @@ const root = document.getElementById("root") as HTMLElement;
  * scale it down to fit; at 1180 by 760 and above nothing changes. */
 function fit() {
   const s = fitScale(window.innerWidth, window.innerHeight);
+  setRootScale(s);
   root.style.transform = s < 1 ? `scale(${s})` : "";
   root.style.transformOrigin = s < 1 ? "0 0" : "";
   root.style.width = s < 1 ? `${100 / s}%` : "";

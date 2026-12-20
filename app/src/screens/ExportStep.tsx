@@ -137,7 +137,7 @@ export default function ExportStep() {
     try {
       const out = await api.exportFrames(roll.id, ids, effective, destDir, destDir !== null && arrange === "roll", setProgress);
       setOutcome(out);
-      if (ipad && toPhotos && !out.canceled && out.files.length > 0) await api.saveToPhotos(out.files);
+      if (ipad && toPhotos && !out.canceled && out.files.length > 0) await api.saveToPhotos(out.files.map((f) => joinPath(out.dest_dir, f)));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

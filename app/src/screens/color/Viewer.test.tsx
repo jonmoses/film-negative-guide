@@ -5,6 +5,7 @@ import { mockApi, resetMock } from "../../api/mock";
 import type { AdjustOverride, ViewRequest } from "../../api";
 import { useStore, initialState } from "../../store";
 import Viewer, { type Zoom } from "./Viewer";
+import { setRootScale } from "../../lib/fit";
 
 beforeEach(async () => {
   resetMock();
@@ -256,6 +257,50 @@ describe("Viewer zoom", () => {
     expect(await screen.findByText("Full quality is not available for this frame")).toBeInTheDocument();
     expect(screen.queryByText("Loading full quality…")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("img", { name: "Positive" })).toHaveAttribute("src", "blob:proxy"));
+  });
+});
+
+// On an iPad the root is scaled down (here by half): pointer positions are in screen pixels, the
+// stage and the picture in layout pixels (still 1600 x 1200 unmeasured).
+describe("Viewer under a scaled root", () => {
+  beforeEach(() => setRootScale(0.5));
+  afterEach(() => setRootScale(1));
+
+  it("a pan of N screen pixels moves the view N / scale layout pixels", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    const { container } = render(<Harness initial={1} />);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    const x0 = lastOf(views(spy)).rect[0];
+    fireEvent.pointerDown(pic(container), { pointerId: 1, button: 0, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(pic(container), { pointerId: 1, clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(pic(container), { pointerId: 1, clientX: 300, clientY: 300 });
+    // 100 screen pixels are 200 layout pixels: 200 frame pixels at 100%.
+    await waitFor(() => expect(lastOf(views(spy)).rect[0]).toBeCloseTo(x0 + 200 / 6400, 6));
+  });
+
+  it("the wheel zooms about the point under the pointer", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    const { container } = render(<Harness />);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    // Screen (600, 150) is layout (1200, 300) in the 1600 x 1200 stage.
+    fireEvent.wheel(stage(container), { deltaY: -100, clientX: 600, clientY: 150 });
+    await waitFor(() => expect(lastOf(views(spy)).rect[2]).toBeLessThan(1));
+    const s = Number(zoomNow());
+    const [x, y, w, h] = lastOf(views(spy)).rect;
+    expect(Math.abs(x + (1200 / 1600) * w - 0.75) * 6400 * s).toBeLessThan(1);
+    expect(Math.abs(y + (300 / 1200) * h - 0.25) * 4800 * s).toBeLessThan(1);
+  });
+
+  it("double-click zooms about the clicked point", async () => {
+    const spy = vi.spyOn(mockApi, "renderView");
+    const { container } = render(<Harness />);
+    // Screen (200, 150) is layout (400, 300): frame point (0.25, 0.25).
+    fireEvent.doubleClick(pic(container), { clientX: 200, clientY: 150 });
+    expect(zoomNow()).toBe("1");
+    await waitFor(() => expect(lastOf(views(spy)).rect[2]).toBeCloseTo(0.25));
+    const [x, y, w, h] = lastOf(views(spy)).rect;
+    expect(Math.abs(x + 0.25 * w - 0.25) * 6400).toBeLessThan(1);
+    expect(Math.abs(y + 0.25 * h - 0.25) * 4800).toBeLessThan(1);
   });
 });
 
