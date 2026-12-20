@@ -76,4 +76,7 @@ export const tauriApi: Api = {
     withProgress("import-progress", onProgress, () => invoke("process_pending", { rollId })),
   cancelJob: (job) => invoke("cancel_job", { job }),
   estimateExport: (rollId, frameIds, preset) => invoke("estimate_export", { rollId, frameIds, preset }),
+  getUnlock: () => invoke("get_unlock"),
+  purchaseUnlock: () => invoke("purchase_unlock"),
+  restorePurchases: () => invoke("restore_purchases"),
 };

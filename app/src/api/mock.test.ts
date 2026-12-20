@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockApi, resetMock } from "./mock";
+import { mockApi, resetMock, setMockUnlock } from "./mock";
 import type { Adjust, Progress, Stage } from "./types";
 
 const ZERO: Adjust = { vividness: 0, exposure: 0, brightness: 0, temperature: 0, tint: 0, black_trim: [0, 0, 0], white_trim: [0, 0, 0] };
@@ -10,6 +10,18 @@ describe("mockApi", () => {
     vi.useFakeTimers();
   });
   afterEach(() => vi.useRealTimers());
+
+  it("unlock: unlocked by default; purchase unlocks; restore finds nothing unless restorable", async () => {
+    expect(await mockApi.getUnlock()).toEqual({ unlocked: true, price: null });
+    setMockUnlock({ unlocked: false, price: "$19.99" });
+    expect(await mockApi.restorePurchases()).toEqual({ unlocked: false, price: "$19.99" });
+    expect(await mockApi.purchaseUnlock()).toEqual({ unlocked: true, price: "$19.99" });
+    expect(await mockApi.getUnlock()).toEqual({ unlocked: true, price: "$19.99" });
+    setMockUnlock({ unlocked: false, price: "$19.99" }, true);
+    expect((await mockApi.restorePurchases()).unlocked).toBe(true);
+    resetMock();
+    expect((await mockApi.getUnlock()).unlocked).toBe(true);
+  });
 
   it("starts with three rolls of 36, 11 and 14 frames", async () => {
     const rolls = await mockApi.listRolls();

@@ -32,6 +32,8 @@ export interface ViewRequest { source: "proxy" | "full"; rect: [number, number, 
 export interface Probe { x: number; y: number; negative: Triple; positive: Triple }
 /** Where Import takes scans from: the system file dialog on macOS and Windows, Files or Photos on iPad. */
 export type ImportSource = "files" | "photos" | "computer";
+/** The full-size export purchase: `price` is the store's display price, null when the product cannot be loaded. */
+export interface UnlockState { unlocked: boolean; price: string | null }
 export interface ExportEstimate { files: number; bytes: number; free_bytes: number | null; frames: { frame_id: Id; width: number; height: number; bytes: number }[] }
 
 export interface Api {
@@ -73,4 +75,8 @@ export interface Api {
   processPending(rollId: Id, onProgress: (p: Progress) => void): Promise<ImportOutcome>;
   cancelJob(job: "import" | "export"): Promise<void>;
   estimateExport(rollId: Id, frameIds: Id[], preset: ExportPreset): Promise<ExportEstimate>;
+  getUnlock(): Promise<UnlockState>;
+  /** A cancel returns the current state, not an error. */
+  purchaseUnlock(): Promise<UnlockState>;
+  restorePurchases(): Promise<UnlockState>;
 }
