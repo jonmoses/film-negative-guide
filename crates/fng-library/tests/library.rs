@@ -278,7 +278,8 @@ fn settings_defaults_and_round_trip() {
     assert_eq!(s.library_root, Settings::default_library_root());
     assert_eq!(s.tuning, Tuning::default());
     assert!(s.export_presets.is_empty());
-    assert!(Settings::default_library_root().ends_with("Film Negative Guide"));
+    let root = Settings::default_library_root();
+    assert!(root.ends_with("Invertr") || root.ends_with("Film Negative Guide"));
     assert!(Settings::default_path().ends_with("com.filmnegativeguide.fng/config.json"));
 
     let saved = Settings {

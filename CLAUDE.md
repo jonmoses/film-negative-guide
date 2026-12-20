@@ -4,7 +4,8 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 
 ## Product
 - American spelling everywhere a user or developer reads: "Color", never "Colour".
-- Product name "Film Negative Guide"; bundle identifier `com.filmnegativeguide.fng`; default library root `<Pictures>/Film Negative Guide`.
+- Product name "Invertr" (formerly Film Negative Guide); bundle identifier `com.filmnegativeguide.fng`, unchanged on every platform, and so is the `com.filmnegativeguide.fng` config folder.
+- Default library root `<Pictures>/Invertr` on macOS and Windows, but `<Pictures>/Film Negative Guide` when that folder exists and `<Pictures>/Invertr` does not; on iOS `<Documents>/Invertr Library`. Default export root on iOS `<Documents>/Exports`.
 
 ## Library
 - Importing copies originals; no code path moves, renames or deletes a file outside the library root, and nothing inside `Originals/` is ever modified or deleted.

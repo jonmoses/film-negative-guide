@@ -1,6 +1,6 @@
-# Film Negative Guide
+# Invertr
 
-Film Negative Guide (FNG) is a desktop app for macOS and Windows that turns camera scans of color film negatives into finished positives. It imports RAW, TIFF, JPEG or PNG scans as a roll or as loose frames, finds each frame's corners on its own, converts the negatives to positives with roll-wide and per-frame adjustments, and exports them with presets.
+Invertr (formerly Film Negative Guide, FNG) is a desktop app for macOS and Windows that turns camera scans of color film negatives into finished positives. It imports RAW, TIFF, JPEG or PNG scans as a roll or as loose frames, finds each frame's corners on its own, converts the negatives to positives with roll-wide and per-frame adjustments, and exports them with presets.
 
 ## Prerequisites
 
@@ -53,12 +53,12 @@ Build and test exactly as above (`cargo test --workspace`, `pnpm -C app test`, `
 
 ```powershell
 pnpm -C app tauri build --bundles nsis
-# target\release\bundle\nsis\Film Negative Guide_<version>_x64-setup.exe
+# target\release\bundle\nsis\Invertr_<version>_x64-setup.exe
 ```
 
 It installs per user (no administrator rights) and downloads the WebView2 runtime only if Windows lacks it. It is not signed, so SmartScreen warns on first run. CI uploads it as the artifact `film-negative-guide-windows-x64-setup`: `gh run download <run-id> -n film-negative-guide-windows-x64-setup`.
 
-On Windows the app keeps the native title bar, shortcuts use Ctrl where macOS uses Cmd, and "Show in Explorer" replaces "Show in Finder". Settings live in `%APPDATA%\com.filmnegativeguide.fng\config.json`; the library defaults to `<Pictures>\Film Negative Guide`.
+On Windows the app keeps the native title bar, shortcuts use Ctrl where macOS uses Cmd, and "Show in Explorer" replaces "Show in Finder". Settings live in `%APPDATA%\com.filmnegativeguide.fng\config.json`; the library defaults to `<Pictures>\Invertr` (or `<Pictures>\Film Negative Guide` when only that folder exists).
 
 CI also decodes one real RAW, a CC0 Fujifilm FinePix S5000 RAF from raw.pixls.us, under a non-ASCII folder (`FNG_RAW_SAMPLE=<file> cargo test -p fng-engine raw_sample -- --ignored`).
 
@@ -118,7 +118,7 @@ FNG_ORIENT_SCANS="<scan>:<scan>" FNG_ORIENT_OUT=<folder> cargo test --release -p
 ## Library layout
 
 ```
-<library_root>/                      default: <Pictures>/Film Negative Guide
+<library_root>/                      default: <Pictures>/Invertr (or <Pictures>/Film Negative Guide when only that exists)
   Rolls/<Roll Name>/roll.json
   Rolls/<Roll Name>/Originals/<copied files>
   Rolls/<Roll Name>/Exports/<Preset Name>/<exported files>

@@ -49,10 +49,22 @@ impl Settings {
     }
 
     pub fn default_library_root() -> PathBuf {
-        dirs::picture_dir()
+        let pictures = dirs::picture_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join("Pictures")))
-            .unwrap_or_else(|| PathBuf::from("Pictures"))
-            .join("Film Negative Guide")
+            .unwrap_or_else(|| PathBuf::from("Pictures"));
+        default_library_root_in(&pictures)
+    }
+}
+
+/// The default library folder inside `pictures`: `Invertr`, unless only the folder of the app's
+/// former name, `Film Negative Guide`, exists there, so an existing library keeps opening.
+pub fn default_library_root_in(pictures: &Path) -> PathBuf {
+    let current = pictures.join("Invertr");
+    let former = pictures.join("Film Negative Guide");
+    if !current.exists() && former.is_dir() {
+        former
+    } else {
+        current
     }
 }
 
@@ -93,4 +105,30 @@ fn rename_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
     fs::rename(from, to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_root_is_invertr_when_neither_folder_exists() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(default_library_root_in(t.path()), t.path().join("Invertr"));
+    }
+
+    #[test]
+    fn library_root_keeps_the_old_folder_when_only_it_exists() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir(t.path().join("Film Negative Guide")).unwrap();
+        assert_eq!(default_library_root_in(t.path()), t.path().join("Film Negative Guide"));
+    }
+
+    #[test]
+    fn library_root_is_invertr_when_both_folders_exist() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir(t.path().join("Film Negative Guide")).unwrap();
+        fs::create_dir(t.path().join("Invertr")).unwrap();
+        assert_eq!(default_library_root_in(t.path()), t.path().join("Invertr"));
+    }
 }

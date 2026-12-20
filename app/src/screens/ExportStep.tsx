@@ -86,7 +86,7 @@ export default function ExportStep() {
   if (!roll) {
     return (
       <div className="xs">
-        <TopBar title="Film Negative Guide" step="export" onStep={goTo} />
+        <TopBar title="Invertr" step="export" onStep={goTo} />
       </div>
     );
   }

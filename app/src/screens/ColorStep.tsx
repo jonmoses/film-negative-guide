@@ -437,7 +437,7 @@ export default function ColorStep() {
   if (!roll) {
     return (
       <div className="cs">
-        <TopBar title="Film Negative Guide" step="color" onStep={goTo} />
+        <TopBar title="Invertr" step="color" onStep={goTo} />
       </div>
     );
   }

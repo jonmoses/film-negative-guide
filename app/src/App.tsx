@@ -26,7 +26,7 @@ export function LightsOnApp() {
 
   return (
     <div className="app-root">
-      {isMac() && <div className="titlebar" data-tauri-drag-region>Film Negative Guide</div>}
+      {isMac() && <div className="titlebar" data-tauri-drag-region><img className="titlebar-mark" src="/invertr-mark.png" alt="" width={16} height={16} />Invertr</div>}
       <div className="app-screen">
         <ScreenView screen={screen} />
       </div>

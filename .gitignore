@@ -5,3 +5,4 @@ dist/
 .DS_Store
 samples/
 lightroom/dist/
+dist-appstore/

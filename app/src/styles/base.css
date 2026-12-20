@@ -167,6 +167,7 @@ section:not(.closed) > .hd .hd-tog .chev { transform: rotate(90deg); }
 .app-screen { flex: 1; min-height: 0; position: relative; }
 .error, .library-problem { color: var(--amber); }
 .empty { color: var(--dim); }
+.titlebar-mark { width: 16px; height: 16px; margin-right: 6px; flex: none; }
 
 /* Numbers line up in columns without a second typeface. */
 :root { font-variant-numeric: tabular-nums; }

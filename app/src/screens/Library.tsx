@@ -139,7 +139,12 @@ export default function Library() {
         </div>
       )}
       <div className="lib-body">
-        {all && rolls.length === 0 && <p className="empty">No rolls yet. Import a roll of scans to begin.</p>}
+        {all && rolls.length === 0 && (
+          <div className="empty">
+            <img className="empty-mark" src="/invertr-mark.png" alt="" width={96} height={96} />
+            <p>No rolls yet. Import a roll of scans to begin.</p>
+          </div>
+        )}
         {rolls.length > 0 && view === "wall" && (
           <div className="lib-wall">
             {shown.map((r) => (

@@ -4,7 +4,7 @@ import type {
   ScanMeta, Settings, Stage, Tuning,
 } from "./types";
 
-const LIBRARY_ROOT = "/Users/test/Pictures/Film Negative Guide";
+const LIBRARY_ROOT = "/Users/test/Pictures/Invertr";
 const TICK_MS = 20;
 
 const BUILTIN_PRESETS: ExportPreset[] = [
