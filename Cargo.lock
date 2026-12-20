@@ -1230,6 +1230,8 @@ dependencies = [
  "fng-orient",
  "image",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "rayon",
  "serde",
  "serde_json",
