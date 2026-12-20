@@ -4,7 +4,7 @@ Invertr (formerly Film Negative Guide, FNG) is a desktop app for macOS and Windo
 
 ## Prerequisites
 
-- macOS: `brew install libraw pkg-config`
+- macOS: Xcode command line tools; no Homebrew LibRaw. LibRaw 0.22.2 is vendored in `crates/fng-engine/vendor/LibRaw` and compiled with the engine on macOS and iOS (see its `NOTICE.md`).
 - Windows: see [Windows](#windows) below
 - Rust (stable, with Cargo)
 - Node
