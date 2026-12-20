@@ -126,11 +126,28 @@ impl Library {
         self.root.join("Frames")
     }
 
+    /// `<root>/.staging`: where picked files wait (on iPad) until their import finishes.
+    pub fn staging_dir(&self) -> PathBuf {
+        self.root.join(".staging")
+    }
+
+    /// Removes `<root>/.staging` and everything in it, and nothing else. No folder is not an error.
+    pub fn clear_staging(&self) -> std::io::Result<()> {
+        match fs::remove_dir_all(self.staging_dir()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    }
+
     /// Every roll folder with a readable `roll.json`, with its roll.
     fn scan_rolls(&self) -> Result<Vec<(PathBuf, Roll)>, LibraryError> {
         let mut out = Vec::new();
         for entry in fs::read_dir(self.rolls_dir())? {
-            let dir = entry?.path();
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let dir = entry.path();
             if !dir.is_dir() {
                 continue;
             }

@@ -48,12 +48,38 @@ impl Settings {
             .join("config.json")
     }
 
+    /// `<Documents>/Invertr Library` on iOS; elsewhere `Invertr` (or the former folder) in Pictures.
+    #[cfg(target_os = "ios")]
+    pub fn default_library_root() -> PathBuf {
+        documents_dir().join("Invertr Library")
+    }
+
+    #[cfg(not(target_os = "ios"))]
     pub fn default_library_root() -> PathBuf {
         let pictures = dirs::picture_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join("Pictures")))
             .unwrap_or_else(|| PathBuf::from("Pictures"));
         default_library_root_in(&pictures)
     }
+
+    /// `Some(<Documents>/Exports)` on iOS, where exports go unless a folder is chosen; `None` elsewhere.
+    pub fn default_export_root() -> Option<PathBuf> {
+        #[cfg(target_os = "ios")]
+        {
+            Some(documents_dir().join("Exports"))
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn documents_dir() -> PathBuf {
+    dirs::document_dir()
+        .or_else(|| dirs::home_dir().map(|h| h.join("Documents")))
+        .unwrap_or_else(|| PathBuf::from("Documents"))
 }
 
 /// The default library folder inside `pictures`: `Invertr`, unless only the folder of the app's
