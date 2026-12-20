@@ -1,0 +1,11 @@
+[package]
+name = "fng-store"
+version = "0.1.0"
+edition = "2024"
+description = "The Invertr unlock over StoreKit 2; always unlocked off Apple platforms"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+swift-rs = "1.0.9"
+
+[build-dependencies]
+swift-rs = { version = "1.0.9", features = ["build"] }
