@@ -159,7 +159,7 @@ export function RollDetails({ rollId, initial, onCancel, onSaved }: RollDetailsP
   };
 
   return createPortal(
-    <div className="rd-back" onKeyDown={onKeyDown} onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+    <div className="rd-back" onKeyDown={onKeyDown} onPointerDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <form ref={box} className="rd" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={save}>
         <h2 id={titleId}>Roll details</h2>
         <RollFields value={value} onChange={setValue} stocks={stocks} />

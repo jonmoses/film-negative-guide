@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { isIPad, joinPath } from "../lib/platform";
 import type { Api, Progress } from "./types";
 
 const RAW_EXTENSIONS = ["raf", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "pef", "raw", "rwl", "3fr", "fff", "iiq", "erf", "mrw", "x3f", "srw"];
@@ -20,13 +21,24 @@ export const tauriApi: Api = {
   listRolls: () => invoke("list_rolls"),
   getRoll: (rollId) => invoke("get_roll", { rollId }),
   setRollInfo: (rollId, info) => invoke("set_roll_info", { rollId, info }),
-  async pickImportPaths() {
+  importSources: () => (isIPad() ? ["files", "photos"] : ["computer"]),
+  async pickImportPaths(source) {
+    if (source === "files" || source === "photos") {
+      const stagingDir = joinPath((await tauriApi.getSettings()).library_root, ".staging", crypto.randomUUID());
+      const out = await invoke<{ paths: string[] }>(`plugin:fng-ios|${source === "files" ? "pick_files" : "pick_photos"}`, { stagingDir });
+      return out.paths;
+    }
     const picked = await open({ multiple: true, filters: [{ name: "Scans", extensions: [...RAW_EXTENSIONS, ...RASTER_EXTENSIONS] }] });
     return picked ?? [];
   },
   async pickFolder() {
     const picked = await open({ directory: true });
     return picked ?? null;
+  },
+  async saveToPhotos(paths) {
+    if (!isIPad()) throw new Error("Save to Photos is only on iPad.");
+    const out = await invoke<{ saved: number }>("plugin:fng-ios|save_to_photos", { paths });
+    return out.saved;
   },
   revealPath: (path) => revealItemInDir(path),
   importFiles: (paths, target, onProgress) =>

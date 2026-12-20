@@ -154,3 +154,22 @@ describe("mockApi", () => {
     expect([g.rotation, g.orientation]).toEqual([270, "manual"]);
   });
 });
+
+describe("mockApi import sources", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lists the computer on a Mac and Files and Photos on iPad", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 });
+    expect(mockApi.importSources()).toEqual(["computer"]);
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 5 });
+    expect(mockApi.importSources()).toEqual(["files", "photos"]);
+  });
+
+  it("saves to Photos only on iPad", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 });
+    await expect(mockApi.saveToPhotos(["/a.jpg"])).rejects.toThrow("Save to Photos is only on iPad.");
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 5 });
+    await expect(mockApi.saveToPhotos(["/a.jpg", "/b.jpg"])).resolves.toBe(2);
+  });
+});
+

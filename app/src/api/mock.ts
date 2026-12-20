@@ -1,3 +1,4 @@
+import { isIPad } from "../lib/platform";
 import { rollFolderName } from "../lib/rollFolder";
 import type {
   Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollInfo, RollSummary,
@@ -313,8 +314,15 @@ export const mockApi: Api = {
     Object.assign(roll, checkInfo(info));
     return clone(roll);
   },
+  importSources() {
+    return isIPad() ? ["files", "photos"] : ["computer"];
+  },
   async pickImportPaths() {
     return [];
+  },
+  async saveToPhotos(paths) {
+    if (!isIPad()) throw new Error("Save to Photos is only on iPad.");
+    return paths.length;
   },
   async pickFolder() {
     return "/Users/me/Desktop/Scans";

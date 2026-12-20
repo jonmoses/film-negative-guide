@@ -133,7 +133,7 @@ export default function CornerEditor({
     zoomAt(wheelZoom(e, z, f), e.clientX, e.clientY);
   });
 
-  const isHandle = (t: EventTarget) => t instanceof Element && t.classList.contains("corner-handle");
+  const isHandle = (t: EventTarget) => t instanceof Element && (t.classList.contains("corner-handle") || t.classList.contains("corner-hit"));
   const onPanDown = (e: PointerEvent<HTMLDivElement>) => {
     const st = stageRef.current;
     if (e.button !== 0 || zoom === "fit" || isHandle(e.target) || !st) return;
@@ -298,9 +298,9 @@ export default function CornerEditor({
             </g>
           )}
           <path className="fe-quad" d={quad} />
-          {c.map(([x, y], i) => (
+          {c.map(([x, y], i) => [
             <circle
-              key={i}
+              key={`h${i}`}
               className={i === selected ? "corner-handle on" : "corner-handle"}
               role="slider"
               aria-label={LABELS[i]}
@@ -314,8 +314,21 @@ export default function CornerEditor({
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
-            />
-          ))}
+            />,
+            // A transparent ring over the handle: at least 28 by 28 CSS pixels to press, whatever the zoom.
+            <circle
+              key={`t${i}`}
+              className="corner-hit"
+              aria-hidden="true"
+              cx={x * aspect}
+              cy={y}
+              r={k > 0 ? 14 / k : 0.024}
+              onPointerDown={onPointerDown(i)}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+            />,
+          ])}
         </g>
       </svg>
       {loupeEl}
