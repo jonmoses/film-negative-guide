@@ -294,6 +294,7 @@ fn settings_defaults_and_round_trip() {
             long_edge: Some(3000),
             naming: "{name}".into(),
         }],
+        bookmarks: Default::default(),
     };
     saved.save_to(&path).unwrap();
     assert_eq!(Settings::load_from(&path), saved);

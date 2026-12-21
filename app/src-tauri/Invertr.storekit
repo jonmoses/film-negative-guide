@@ -1,0 +1,36 @@
+{
+  "identifier" : "6F2B8A4C",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "19.99",
+      "familyShareable" : false,
+      "internalID" : "6739120001",
+      "localizations" : [
+        {
+          "description" : "Export at full size.",
+          "displayName" : "Invertr Unlock",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filmnegativeguide.fng.unlock",
+      "referenceName" : "Invertr Unlock",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6739120000",
+    "_developerTeamID" : "",
+    "_locale" : "en_US",
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

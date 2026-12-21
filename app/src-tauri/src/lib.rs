@@ -1,3 +1,4 @@
+pub mod bookmarks;
 mod commands;
 pub mod pipeline;
 pub mod state;

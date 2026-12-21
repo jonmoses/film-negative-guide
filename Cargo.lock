@@ -1230,6 +1230,8 @@ dependencies = [
  "fng-orient",
  "image",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "rayon",
  "serde",
  "serde_json",
@@ -1299,6 +1301,13 @@ version = "0.1.0"
 dependencies = [
  "fng-engine",
  "image",
+]
+
+[[package]]
+name = "fng-store"
+version = "0.1.0"
+dependencies = [
+ "swift-rs",
 ]
 
 [[package]]
@@ -4159,6 +4168,14 @@ dependencies = [
  "tauri-plugin-fs",
  "thiserror 2.0.21",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-fng-ios"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]
