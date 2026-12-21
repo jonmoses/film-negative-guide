@@ -1,14 +1,16 @@
 :root {
-  --bg: #0d0d0d;
-  --pan: #111111;
-  --well: #000000;
-  --raise: #262626;
-  --line: #2c2c2c;
-  --stage-a: #222222;
-  --stage-b: #222222;
+  --bg: #131313;
+  --pan: #181818;
+  --well: #0a0a0a;
+  --raise: #2c2c2c;
+  --line: #303030;
+  --stage-a: #262626;
+  --stage-b: #262626;
   --ink: #f6e9d6;
-  --dim: #8b8178;
-  --red: #ff3018;
+  --dim: #aaa198;
+  --red: #dc5a40;
+  /* Red as text on a dark panel. */
+  --red-text: #f08a72;
   --amber: #ffae4e;
   --ok: #5fd67a;
   --paper: #f4ecdf;

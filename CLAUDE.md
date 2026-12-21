@@ -35,12 +35,13 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 ## Interface
 - docs/design/darkroom-timer.html (option C) is the visual reference; docs/design/darkroom-timer-design.md says what moved where.
 - The stage behind a photo is flat neutral gray.
-- One typeface, IBM Plex Sans, at 11, 13 or 15px (larger only for a screen title or countdown); numbers use tabular figures, not a monospace font. No italics, no uppercase labels.
+- One typeface, IBM Plex Sans, at 12, 14 or 16px (larger only for a screen title or countdown); numbers use tabular figures, not a monospace font. No italics, no uppercase labels.
 - Less-used controls live in each screen's More menu.
 - Adjustments are never typed: sliders (later curves) only; values are read-only readouts.
 - No label, hint or message names the conversion method (clipping, percentiles, histogram edges, trims, detection confidence). Labels follow Lightroom Classic, then Capture One. The Tuning section and its status-bar readouts show only in development builds (`lib/internals.ts`).
 - The "Contrast" slider is the stored `vividness`.
-- The icon source is `app/icon-source/invertr.svg` (the owner's design); `make-icons.sh` renders the Mac set (padded on a transparent canvas) and the iPad set (square, opaque, no alpha). Palette tokens follow its colors: `--ink #f6e9d6`, `--red #ff3018`, `--amber #ffae4e`.
+- The icon source is `app/icon-source/invertr.svg` (the owner's design); `make-icons.sh` renders the Mac set (padded on a transparent canvas) and the iPad set (square, opaque, no alpha). Palette tokens follow its colors: `--ink #f6e9d6`, `--amber #ffae4e`; `--red` is the icon red turned down to `#dc5a40`.
+- Red is for three things only: the one main action button, slider fills, and the current frame or corner. Selected tabs are gray with cream text; readouts are cream with no glow; red text on a panel uses `--red-text #f08a72`. Secondary text is `--dim #aaa198`.
 - On iPad the desktop layout is shown whole: below a 1180 by 760 viewport the root is scaled by `min(innerWidth / 1180, innerHeight / 760)`, never above 1.
 
 ## Platforms

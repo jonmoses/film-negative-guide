@@ -80,3 +80,10 @@ No Rust changes.
 - App: no element has a `data-light` attribute; there is no "White light" switch.
 - Styles (checked by reading the built CSS in a test): no `italic`, no `uppercase`, and `Fraunces` appears only in `library.css`.
 - By eye, in a test browser on the simulated backend: each of the five screens captured and compared with the reference.
+
+## Ember revision (2026-12-20)
+The owner found the red too intense and the interface hard to read. What changed from the values above:
+- `--red` is `#dc5a40` and is used only for the main action button, slider fills and the current frame or corner. Selected tabs and the scope switch are gray or panel-colored with cream text (the scope keeps a 2px red or amber underline).
+- Readouts are cream with no glow; the app has no `text-shadow`.
+- Text is 12, 14 or 16px (was 11, 13, 15). `--dim` is `#aaa198`. Panels are `#181818` on a `#131313` window; the stage is `#262626`.
+- The status line is `--dim`; amber is for warnings and the whole-roll scope.

@@ -5,7 +5,7 @@
 
 /* Grid. The stage is flat neutral gray. */
 .xs-grid { flex: 1; min-width: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 13px; padding: 14px 18px; align-content: start; background: var(--stage-a); }
-.ex { background: var(--pan); border: 1px solid transparent; border-radius: 6px; padding: 6px; font: 400 11px var(--font-mono); color: var(--dim); }
+.ex { background: var(--pan); border: 1px solid transparent; border-radius: 6px; padding: 6px; font: 400 12px var(--font-mono); color: var(--dim); }
 .ex .thm { width: 100%; height: auto; aspect-ratio: 1.25; object-fit: cover; display: block; margin-bottom: 5px; }
 .ex.sel { border-color: var(--red); color: var(--ink); }
 .ex.pending { opacity: .5; }
@@ -15,28 +15,28 @@
 
 /* Panel */
 .pre { list-style: none; margin: 0; padding: 0; }
-.pre li { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; border-radius: 4px; font-size: 13px; }
+.pre li { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; border-radius: 4px; font-size: 14px; }
 .pre li.on { background: var(--raise); box-shadow: inset 2px 0 0 var(--red); }
 .pre label { display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1; }
 .pre input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
-.pre small { font: 400 11px var(--font-mono); color: var(--dim); }
-.xs-save { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--dim); }
+.pre small { font: 400 12px var(--font-mono); color: var(--dim); }
+.xs-save { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; color: var(--dim); }
 .xs-save label { display: flex; align-items: center; gap: 6px; }
-.xs-save input { font: 400 13px var(--font-mono); background: var(--well); color: var(--ink); border: 0; border-radius: 4px; padding: 4px 6px; width: 10em; }
-.xs-form { display: grid; grid-template-columns: 72px 1fr; gap: 6px 12px; align-items: center; font-size: 13px; }
+.xs-save input { font: 400 14px var(--font-mono); background: var(--well); color: var(--ink); border: 0; border-radius: 4px; padding: 4px 6px; width: 10em; }
+.xs-form { display: grid; grid-template-columns: 72px 1fr; gap: 6px 12px; align-items: center; font-size: 14px; }
 .xs-form > label, .xs-form > .xs-k, .xs-form > .sld > label { color: var(--dim); }
 .xs-form > .sld { grid-column: 1 / -1; grid-template-columns: 72px 1fr 32px; column-gap: 12px; min-height: 26px; }
-.xs-form > .sld > label { font-size: 13px; }
+.xs-form > .sld > label { font-size: 14px; }
 .xs-form > .sld .num { text-align: right; }
-.xs-form select, .xs-form input:not([type="range"]) { font: 400 13px var(--font-mono); background: var(--well); color: var(--ink); border: 0; border-radius: 4px; padding: 4px 6px; min-width: 0; }
-.xs-form small { display: block; margin-top: 3px; font-size: 11px; }
+.xs-form select, .xs-form input:not([type="range"]) { font: 400 14px var(--font-mono); background: var(--well); color: var(--ink); border: 0; border-radius: 4px; padding: 4px 6px; min-width: 0; }
+.xs-form small { display: block; margin-top: 3px; font-size: 12px; }
 .xs-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.xs-folder .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 11px; }
+.xs-folder .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 12px; }
 .xs-arrange { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.xs-arrange .mono { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.xs-arrange .mono { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .xs-run { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; }
-.xs-prog { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
-.xs-done { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.xs-prog { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); }
+.xs-done { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
 .xs-run .cta { padding-top: 8px; padding-bottom: 8px; }
-.xs-unlock { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
-.ex .xs-cap { color: var(--red); }
+.xs-unlock { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; font-size: 14px; color: var(--dim); }
+.ex .xs-cap { color: var(--red-text); }

@@ -1,12 +1,12 @@
 /* Library. Values follow option C of docs/design/darkroom-timer.html; one typeface throughout. */
 .library { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--bg); }
 .lib-top { position: relative; z-index: 7; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 18px; border-bottom: 1px solid var(--line); flex: none; }
-.lib-title { font: 600 15px/1 var(--font-sans); letter-spacing: .01em; }
-.lib-sub { font-size: 13px; color: var(--dim); margin-left: 4px; }
+.lib-title { font: 600 16px/1 var(--font-sans); letter-spacing: .01em; }
+.lib-sub { font-size: 14px; color: var(--dim); margin-left: 4px; }
 .lib-sp { flex: 1; }
-.lib-search { font: 400 13px var(--font-sans); border: 0; border-radius: 6px; padding: 5px 10px; background: var(--well); color: inherit; width: 16em; }
+.lib-search { font: 400 14px var(--font-sans); border: 0; border-radius: 6px; padding: 5px 10px; background: var(--well); color: inherit; width: 16em; }
 .lib-search::placeholder { color: var(--dim); }
-.lib-note { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 13px; flex: none; }
+.lib-note { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 14px; flex: none; }
 .lib-note p { margin: 0; flex: 1; }
 .lib-body { position: relative; z-index: 2; flex: 1; overflow: auto; }
 .lib-body > .empty { padding: 18px; margin: 0; }
@@ -22,18 +22,18 @@
 .lib-mat > div { display: grid; grid-template-rows: 1fr 1fr; gap: 4px; }
 .lib-mat > .thm:only-child { grid-column: 1 / -1; }
 .lib-head { display: flex; align-items: center; gap: 8px; margin: 10px 0 3px; }
-.lib-name { all: unset; cursor: pointer; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 19px/1.15 var(--font-sans); color: var(--ink); }
+.lib-name { all: unset; cursor: pointer; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 20px/1.15 var(--font-sans); color: var(--ink); }
 .lib-name:focus-visible { outline: none; }
-.lib-details.tool { flex: none; padding: 3px 0 3px 8px; font-size: 11px; }
+.lib-details.tool { flex: none; padding: 3px 0 3px 8px; font-size: 12px; }
 .lib-card .lib-details { opacity: .75; }
 .lib-card:hover .lib-details, .lib-card .lib-details:focus-visible { opacity: 1; }
-.lib-meta { font: 400 11px/1.55 var(--font-mono); color: var(--dim); }
+.lib-meta { font: 400 12px/1.55 var(--font-mono); color: var(--dim); }
 .lib-card .pb { margin-top: 7px; }
-.lib-table { width: calc(100% - 44px); margin: 16px 22px; border-collapse: collapse; font: 400 13px var(--font-mono); }
-.lib-table th { text-align: left; color: var(--dim); font: 400 13px var(--font-sans); padding: 5px 8px; border-bottom: 1px solid var(--line); }
-.lib-table td { padding: 6px 8px; border-bottom: 1px solid #1a1a1a; }
+.lib-table { width: calc(100% - 44px); margin: 16px 22px; border-collapse: collapse; font: 400 14px var(--font-mono); }
+.lib-table th { text-align: left; color: var(--dim); font: 400 14px var(--font-sans); padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.lib-table td { padding: 6px 8px; border-bottom: 1px solid #222222; }
 .lib-table tbody tr { cursor: pointer; }
-.lib-table tbody tr:hover { background: #161616; }
+.lib-table tbody tr:hover { background: #1d1d1d; }
 .lib-link { all: unset; cursor: pointer; font-family: var(--font-sans); font-weight: 600; }
 .lib-table td.lib-act { padding: 2px 8px; text-align: right; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
