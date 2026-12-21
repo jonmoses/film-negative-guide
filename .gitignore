@@ -6,3 +6,4 @@ dist/
 samples/
 lightroom/dist/
 dist-appstore/
+.wrangler/
