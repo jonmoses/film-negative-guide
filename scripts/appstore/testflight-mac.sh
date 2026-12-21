@@ -66,4 +66,7 @@ cat > "$work/upload.plist" <<EOF
 EOF
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$work/upload.plist" \
   -exportPath "$work/out" -allowProvisioningUpdates
+# The local build shares the app ID with the TestFlight copy in /Applications; unregister it so
+# opening Invertr (or TestFlight's Open button) never starts this build instead.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" || true
 echo "Uploaded Invertr $short ($build) for macOS; it appears in TestFlight once Apple has processed it."
