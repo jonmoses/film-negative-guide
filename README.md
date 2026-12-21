@@ -96,6 +96,8 @@ xcodebuild -exportArchive -archivePath app/src-tauri/gen/apple/build/fng-app_iOS
   -exportPath /tmp/invertr-upload -allowProvisioningUpdates
 ```
 
+For the Mac, `APPLE_TEAM_ID=3LVC33G4FB scripts/appstore/testflight-mac.sh` builds the sandboxed app (Apple silicon only for now), wraps it in an Xcode archive and uploads it; Xcode makes the Mac App Store certificate and profile itself.
+
 App Store Connect: app "Invertr – Negative Converter" (id 6850012546, SKU `invertr`, iOS and macOS); TestFlight internal group "Owner" with automatic distribution.
 
 ## Speed

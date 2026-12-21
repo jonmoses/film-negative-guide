@@ -35,3 +35,4 @@ One line per item: `- YYYY-MM-DD · what · why: ... · from: plan-slug`. Pruned
 - 2026-12-20 · A full-size export of a 45 MP RAW on an 8 GB iPad · why: memory headroom unmeasured; the raised memory limit is set but untested · from: 2026-12-20-app-store
 - 2026-12-20 · iPhone layout (one column, touch) · why: first release is Mac and iPad only · from: 2026-12-20-app-store
 - 2026-12-20 · Lightroom plug-in undo names and dialog titles still say Film Negative Guide · why: its test asserts those strings; left out of the rename · from: 2026-12-20-app-store
+- 2026-12-20 · Intel Macs: the Mac App Store build is Apple silicon only · why: swift-rs on Xcode 27 builds the StoreKit bridge (fng-store) for the host arch only, so the x86_64 slice of a universal build fails to link with undefined store_* symbols · from: testflight
