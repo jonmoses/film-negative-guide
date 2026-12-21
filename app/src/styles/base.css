@@ -1,6 +1,7 @@
 /* Base styles and the classes of the ui/ kit. Values follow option C of docs/design/darkroom-timer.html. */
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
+html { background: var(--bg); }
 body {
   background: var(--bg);
   color: var(--ink);
