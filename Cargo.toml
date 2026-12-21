@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fng-engine", "crates/fng-library", "crates/fng-orient", "crates/fng-cli", "crates/fng-lr", "crates/fng-store", "app/src-tauri"]
+members = ["crates/fng-engine", "crates/fng-library", "crates/fng-orient", "crates/fng-cli", "crates/fng-lr", "crates/fng-store", "app/src-tauri", "app/src-tauri/plugins/fng-ios"]
 
 # Dependencies build optimized in dev and test (image decoding is slow unoptimized), and so does
 # the orientation network in fng-orient, which is plain Rust arithmetic.

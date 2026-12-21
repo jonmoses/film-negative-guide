@@ -1,0 +1,5 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Allows the Files and Photos pickers and Save to Photos."
+permissions = ["allow-pick-files", "allow-pick-photos", "allow-save-to-photos"]
