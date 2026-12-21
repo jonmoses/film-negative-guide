@@ -34,15 +34,11 @@ export function Menu({ items, label = "More", align = "right" }: MenuProps) {
   useEffect(() => {
     if (!open) return;
     enabled()[0]?.focus();
-    const onDown = (e: PointerEvent | MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (wrap.current && e.target instanceof Node && !wrap.current.contains(e.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", onDown);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("mousedown", onDown);
-    };
+    return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
 
   const close = (focusButton: boolean) => {

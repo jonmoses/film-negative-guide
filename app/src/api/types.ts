@@ -30,13 +30,22 @@ export interface AdjustOverride { roll_adjust?: Adjust; frame_adjust?: Adjust }
 export interface ViewRequest { source: "proxy" | "full"; rect: [number, number, number, number]; out_width: number; out_height: number; mode: "positive" | "negative"; clipping: boolean }
 /** x, y: pixels of the full-resolution frame; negative 0..1; positive 0..255. */
 export interface Probe { x: number; y: number; negative: Triple; positive: Triple }
+/** Where Import takes scans from: the system file dialog on macOS and Windows, Files or Photos on iPad. */
+export type ImportSource = "files" | "photos" | "computer";
+/** The full-size export purchase: `price` is the store's display price, null when the product cannot be loaded. */
+export interface UnlockState { unlocked: boolean; price: string | null }
 export interface ExportEstimate { files: number; bytes: number; free_bytes: number | null; frames: { frame_id: Id; width: number; height: number; bytes: number }[] }
 
 export interface Api {
   listRolls(): Promise<RollSummary[]>;
   getRoll(rollId: Id): Promise<Roll>;
   setRollInfo(rollId: Id, info: RollInfo): Promise<Roll>;
-  pickImportPaths(): Promise<string[]>;
+  /** ["computer"] on macOS and Windows, ["files", "photos"] on iPad. */
+  importSources(): ImportSource[];
+  /** "computer" is the system file dialog; "files" and "photos" copy picks into the library's staging folder. */
+  pickImportPaths(source: ImportSource): Promise<string[]>;
+  /** iPad only: adds each file to Photos and returns how many were saved. */
+  saveToPhotos(paths: string[]): Promise<number>;
   pickFolder(): Promise<string | null>;
   revealPath(path: string): Promise<void>;
   importFiles(paths: string[], target: ImportTarget, onProgress: (p: Progress) => void): Promise<ImportOutcome>;
@@ -66,4 +75,8 @@ export interface Api {
   processPending(rollId: Id, onProgress: (p: Progress) => void): Promise<ImportOutcome>;
   cancelJob(job: "import" | "export"): Promise<void>;
   estimateExport(rollId: Id, frameIds: Id[], preset: ExportPreset): Promise<ExportEstimate>;
+  getUnlock(): Promise<UnlockState>;
+  /** A cancel returns the current state, not an error. */
+  purchaseUnlock(): Promise<UnlockState>;
+  restorePurchases(): Promise<UnlockState>;
 }

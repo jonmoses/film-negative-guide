@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import type { Adjust, ExportEstimate, ExportOutcome, ExportPreset, Frame, Id, Progress } from "../api";
+import type { Adjust, ExportEstimate, ExportOutcome, ExportPreset, Frame, Id, Progress, UnlockState } from "../api";
 import { useStore } from "../store";
-import { Menu, Panel, ProgressBar, Section, Segmented, Slider, Thumb, ToolButton, Toolbar, TopBar, labelLine, sectionKey, type MenuItem } from "../ui";
+import { Menu, Panel, ProgressBar, Section, Segmented, Slider, Thumb, ToggleButton, ToolButton, Toolbar, TopBar, labelLine, sectionKey, type MenuItem } from "../ui";
 import { useRollDetails } from "./useRollDetails";
 import { formatBytes, formatEta } from "../lib/format";
 import { rollFolderName } from "../lib/rollFolder";
-import { joinPath, revealLabel } from "../lib/platform";
+import { isIPad, joinPath, revealLabel } from "../lib/platform";
 import "./export.css";
 
 const ESTIMATE_MS = 200;
+/** The free version's long edge, as `FREE_LONG_EDGE` in the backend's store.rs. */
+const FREE_LONG_EDGE = 1600;
+const NOTICE_MS = 4000;
 const DEST_KEY = "fng.export.dest";
 const ARRANGE_KEY = "fng.export.arrange";
 type Arrange = "roll" | "flat";
@@ -59,21 +62,41 @@ export default function ExportStep() {
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<ExportEstimate | null>(null);
+  const [unlock, setUnlock] = useState<UnlockState | null>(null);
+  const [buying, setBuying] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [toPhotos, setToPhotos] = useState(true);
+  const ipad = isIPad();
+
+  useEffect(() => {
+    let live = true;
+    api.getUnlock().then((u) => live && setUnlock(u)).catch(() => {});
+    return () => {
+      live = false;
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    };
+  }, []);
+  const locked = unlock !== null && !unlock.unlocked;
 
   const ids = roll ? roll.frames.filter((f) => selected.has(f.id) && !isPending(f)).map((f) => f.id) : [];
   const n = ids.length;
   const modified = !!(preset && fields && !sameFields(fields, fieldsOf(preset)));
   const effective: ExportPreset | null = preset && fields ? (modified ? { name: "Custom", builtin: false, ...fields } : preset) : null;
+  // The free version writes at most FREE_LONG_EDGE pixels; the sizes shown are the ones it writes.
+  const sized: ExportPreset | null = effective && locked
+    ? { ...effective, long_edge: Math.min(effective.long_edge ?? FREE_LONG_EDGE, FREE_LONG_EDGE) }
+    : effective;
 
-  const estimateKey = JSON.stringify([roll?.id, ids, effective]);
+  const estimateKey = JSON.stringify([roll?.id, ids, sized]);
   useEffect(() => {
-    if (!roll || !effective || ids.length === 0) {
+    if (!roll || !sized || ids.length === 0) {
       setEstimate(null);
       return;
     }
     let live = true;
     const t = setTimeout(() => {
-      api.estimateExport(roll.id, ids, effective).then((e) => live && setEstimate(e)).catch(() => live && setEstimate(null));
+      api.estimateExport(roll.id, ids, sized).then((e) => live && setEstimate(e)).catch(() => live && setEstimate(null));
     }, ESTIMATE_MS);
     return () => {
       live = false;
@@ -112,7 +135,9 @@ export default function ExportStep() {
     setError(null);
     setProgress(null);
     try {
-      setOutcome(await api.exportFrames(roll.id, ids, effective, destDir, destDir !== null && arrange === "roll", setProgress));
+      const out = await api.exportFrames(roll.id, ids, effective, destDir, destDir !== null && arrange === "roll", setProgress);
+      setOutcome(out);
+      if (ipad && toPhotos && !out.canceled && out.files.length > 0) await api.saveToPhotos(out.files.map((f) => joinPath(out.dest_dir, f)));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -140,6 +165,35 @@ export default function ExportStep() {
     if (presetName === name && s.export_presets[0]) choosePreset(s.export_presets[0]);
   };
 
+  const showNotice = (text: string) => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(text);
+    noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
+  };
+
+  const buy = async () => {
+    setBuying(true);
+    setError(null);
+    try {
+      setUnlock(await api.purchaseUnlock());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBuying(false);
+    }
+  };
+
+  const restore = async () => {
+    setError(null);
+    try {
+      const u = await api.restorePurchases();
+      setUnlock(u);
+      if (!u.unlocked) showNotice("No purchase found for this Apple Account.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const pickFolder = async () => {
     const dir = await api.pickFolder();
     if (dir) setDestDir(dir);
@@ -153,6 +207,7 @@ export default function ExportStep() {
     { label: "Save as preset…", onSelect: () => setSaving(true), disabled: !fields },
     { label: "Delete preset", onSelect: () => preset && void deletePreset(preset.name), disabled: !preset || preset.builtin },
     ...details.items,
+    ...(locked ? [{ kind: "separator" } as MenuItem, { label: "Restore purchase", onSelect: () => void restore() }] : []),
   ];
 
   return (
@@ -185,7 +240,7 @@ export default function ExportStep() {
                     <input type="checkbox" aria-label={pad2(i + 1)} checked={on} disabled={pending} onChange={() => toggle(frame.id)} />
                     {pad2(i + 1)}
                   </label>
-                  <span>{pending ? "Not processed" : est ? `${est.width}×${est.height}` : "—"}</span>
+                  <span className={locked && est ? "xs-cap" : undefined}>{pending ? "Not processed" : est ? `${est.width}×${est.height}` : "—"}</span>
                 </div>
                 {!pending && fields && (
                   <div>
@@ -318,6 +373,16 @@ export default function ExportStep() {
               </div>
             )}
             {error && <div role="alert" className="warn">{error}</div>}
+            {notice && <div role="status" className="warn">{notice}</div>}
+            {ipad && <ToggleButton pressed={toPhotos} onChange={setToPhotos}>Save to Photos</ToggleButton>}
+            {locked && unlock && (
+              <div className="xs-unlock">
+                <span>Free version exports up to 1600 pixels.</span>
+                <ToolButton disabled={buying} onClick={() => void buy()}>
+                  {unlock.price ? `Unlock full size · ${unlock.price}` : "Unlock full size"}
+                </ToolButton>
+              </div>
+            )}
             <button type="button" className="cta" disabled={n === 0 || exporting} onClick={() => void doExport()}>
               {n === 1 ? "Export 1 frame" : `Export ${n} frames`}
             </button>

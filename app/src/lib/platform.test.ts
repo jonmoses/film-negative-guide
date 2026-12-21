@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { detectPlatform, joinPath, keyLabel, revealLabel, setPlatform } from "./platform";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { detectPlatform, isIPad, joinPath, keyLabel, revealLabel, setPlatform } from "./platform";
 
-afterEach(() => setPlatform("macos"));
+const IPAD_DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+
+afterEach(() => {
+  setPlatform("macos");
+  vi.unstubAllGlobals();
+});
 
 describe("platform", () => {
   it("reads the platform from the web view's user agent", () => {
@@ -27,5 +32,16 @@ describe("platform", () => {
     expect(joinPath("C:\\Users\\Zoë\\out", "Roll")).toBe("C:\\Users\\Zoë\\out\\Roll");
     expect(joinPath("D:\\", "Roll")).toBe("D:\\Roll");
     expect(joinPath("…", "Gold", "Exports", "Web")).toBe("…\\Gold\\Exports\\Web");
+  });
+
+  it("tells an iPad from a Mac by touch points", () => {
+    vi.stubGlobal("navigator", { userAgent: IPAD_DESKTOP_UA, maxTouchPoints: 5 });
+    expect(isIPad()).toBe(true);
+    expect(revealLabel()).toBe("Show in Files");
+    vi.stubGlobal("navigator", { userAgent: IPAD_DESKTOP_UA, maxTouchPoints: 0 });
+    expect(isIPad()).toBe(false);
+    expect(revealLabel()).toBe("Show in Finder");
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15", maxTouchPoints: 5 });
+    expect(isIPad()).toBe(true);
   });
 });

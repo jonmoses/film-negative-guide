@@ -9,7 +9,7 @@ beforeEach(() => {
   useStore.setState({ ...initialState, screen: "import" });
   vi.spyOn(mockApi, "pickImportPaths").mockResolvedValue(["/x/a.RAF", "/x/b.RAF"]);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const importBtn = () => screen.getByRole("button", { name: "Import" });
 
@@ -198,5 +198,29 @@ describe("Import progress", () => {
     await start();
     await waitFor(() => expect(useStore.getState().screen).toBe("frame"), { timeout: 5000 });
     expect(useStore.getState().roll?.frames).toHaveLength(3);
+  });
+});
+
+describe("Import sources", () => {
+  it("offers Files and Photos on iPad", async () => {
+    vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", maxTouchPoints: 5 });
+    const pick = vi.spyOn(mockApi, "pickImportPaths");
+    render(<Import />);
+    expect(screen.getByRole("button", { name: "Choose from Files" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose from Photos" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose files…" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Choose from Photos" }));
+    await screen.findByText("2 items selected");
+    expect(pick).toHaveBeenCalledWith("photos");
+  });
+
+  it("offers today's button on macOS", async () => {
+    vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", maxTouchPoints: 0 });
+    const pick = vi.spyOn(mockApi, "pickImportPaths");
+    render(<Import />);
+    expect(screen.queryByRole("button", { name: "Choose from Files" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose from Photos" })).toBeNull();
+    await chooseFiles();
+    expect(pick).toHaveBeenCalledWith("computer");
   });
 });

@@ -22,6 +22,15 @@ export function setPlatform(p: Platform): void {
 
 export const isMac = (): boolean => current === "macos";
 
+/** True on an iPad: its user agent says "iPad", or, in the desktop-class mode iPadOS uses by
+ * default, says "Macintosh" while reporting more than one touch point (a Mac reports 0). */
+export function isIPad(): boolean {
+  const nav = typeof navigator === "undefined" ? undefined : navigator;
+  const ua = nav?.userAgent ?? "";
+  if (ua.includes("iPad")) return true;
+  return ua.includes("Macintosh") && (nav?.maxTouchPoints ?? 0) > 1;
+}
+
 /** A shortcut label: "mod+C" is "⌘C" on macOS and "Ctrl+C" elsewhere; "shift+mod+T" is "⌘⇧T" or
  * "Ctrl+Shift+T"; "shift" alone is "⇧" or "Shift". */
 export function keyLabel(spec: string): string {
@@ -37,6 +46,7 @@ export function keyLabel(spec: string): string {
 
 /** The button that shows a file or folder in the system file manager. */
 export function revealLabel(): string {
+  if (isIPad()) return "Show in Files";
   if (current === "macos") return "Show in Finder";
   if (current === "windows") return "Show in Explorer";
   return "Show in Folder";

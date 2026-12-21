@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { rootScale } from "../lib/fit";
 import { clampZoom, scaleOf, stepIn, stepOut, toggleFit, wheelFactor, zoomLabel, type Vec, type Zoom } from "../lib/zoom";
 
 export interface ZoomControlsProps {
@@ -73,7 +74,8 @@ export function useWheel(ref: RefObject<HTMLElement | null>, onWheel: (e: WheelE
     const listener = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      fn.current(e, [e.clientX - r.left, e.clientY - r.top]);
+      const s = rootScale();
+      fn.current(e, [(e.clientX - r.left) / s, (e.clientY - r.top) / s]);
     };
     el.addEventListener("wheel", listener, { passive: false });
     return () => el.removeEventListener("wheel", listener);

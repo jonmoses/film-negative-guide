@@ -1,10 +1,16 @@
 import { useState } from "react";
 import { api } from "../api";
-import type { ImportOutcome, ImportTarget, Progress, RollInfo } from "../api";
+import type { ImportOutcome, ImportSource, ImportTarget, Progress, RollInfo } from "../api";
 import { useStore } from "../store";
 import { RollFields, emptyRollInfo, useFilmStocks } from "../ui";
 import { JobProgress } from "./JobProgress";
 import "./import.css";
+
+const SOURCE_LABELS: Record<ImportSource, string> = {
+  computer: "Choose files…",
+  files: "Choose from Files",
+  photos: "Choose from Photos",
+};
 
 export default function Import() {
   const goTo = useStore((s) => s.goTo);
@@ -30,7 +36,8 @@ export default function Import() {
     goTo("frame");
   };
 
-  const choose = async () => setPaths(await api.pickImportPaths());
+  const sources = api.importSources();
+  const choose = async (source: ImportSource) => setPaths(await api.pickImportPaths(source));
 
   const run = async () => {
     const target: ImportTarget =
@@ -112,7 +119,9 @@ export default function Import() {
       </fieldset>
       {kind === "roll" && <RollFields value={info} onChange={setInfo} stocks={stocks} />}
       <div className="choose">
-        <button className="tool" onClick={choose} disabled={busy}>Choose files…</button>
+        {sources.map((source) => (
+          <button key={source} className="tool" onClick={() => void choose(source)} disabled={busy}>{SOURCE_LABELS[source]}</button>
+        ))}
         {paths.length > 0 && <span>{paths.length} items selected</span>}
       </div>
       {busy && <progress />}

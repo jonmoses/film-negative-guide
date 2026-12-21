@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
-import { mockApi, resetMock } from "../api/mock";
+import { act, render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
+import { mockApi, resetMock, setMockUnlock } from "../api/mock";
 import { useStore, initialState } from "../store";
 import ExportStep from "./ExportStep";
 import { setPlatform } from "../lib/platform";
@@ -270,5 +270,91 @@ describe("ExportStep", () => {
     click("Default");
     expect(localStorage.getItem("fng.export.dest")).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Arrange" })).toBeNull();
+  });
+  it("locked with a price: the unlock row, capped sizes and Restore purchase", async () => {
+    setMockUnlock({ unlocked: false, price: "$19.99" });
+    const est = vi.spyOn(mockApi, "estimateExport");
+    render(<ExportStep />);
+    await waitFor(() => expect(screen.getByText("Free version exports up to 1600 pixels.")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Unlock full size · $19.99" })).toBeInTheDocument();
+    await waitFor(() => expect(est).toHaveBeenCalled());
+    expect(est.mock.calls[est.mock.calls.length - 1][2].long_edge).toBe(1600);
+    await waitFor(() => expect(screen.getAllByText(/^1600×\d+$/)).toHaveLength(11));
+    openMore();
+    expect(menuItem("Restore purchase")).toBeInTheDocument();
+  });
+
+  it("locked without a price: the button has no price", async () => {
+    setMockUnlock({ unlocked: false, price: null });
+    render(<ExportStep />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Unlock full size" })).toBeInTheDocument());
+  });
+
+  it("a successful purchase removes the row", async () => {
+    setMockUnlock({ unlocked: false, price: "$19.99" });
+    const buy = vi.spyOn(mockApi, "purchaseUnlock");
+    render(<ExportStep />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Unlock full size · $19.99" })).toBeInTheDocument());
+    click("Unlock full size · $19.99");
+    await waitFor(() => expect(screen.queryByText("Free version exports up to 1600 pixels.")).toBeNull());
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /^Unlock full size/ })).toBeNull();
+  });
+
+  it("Restore with nothing to restore shows the message for 4 seconds", async () => {
+    setMockUnlock({ unlocked: false, price: "$19.99" });
+    render(<ExportStep />);
+    await waitFor(() => expect(screen.getByText("Free version exports up to 1600 pixels.")).toBeInTheDocument());
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      choose("Restore purchase");
+      await waitFor(() => expect(screen.getByText("No purchase found for this Apple Account.")).toBeInTheDocument());
+      expect(screen.getByText("No purchase found for this Apple Account.")).toHaveClass("warn");
+      expect(screen.getByText("Free version exports up to 1600 pixels.")).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(3800);
+      expect(screen.getByText("No purchase found for this Apple Account.")).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(screen.queryByText("No purchase found for this Apple Account.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("unlocked: no row and no Restore purchase", async () => {
+    setMockUnlock({ unlocked: true, price: "$19.99" });
+    const get = vi.spyOn(mockApi, "getUnlock");
+    render(<ExportStep />);
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    expect(screen.queryByText("Free version exports up to 1600 pixels.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Unlock full size/ })).toBeNull();
+    openMore();
+    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Restore purchase" })).toBeNull();
+  });
+
+  it("on iPad: Save to Photos is on by default and saves the exported files", async () => {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
+    // The backend returns bare file names next to the folder they were written to.
+    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/docs/Exports", files: ["a.jpg"], canceled: false });
+    const save = vi.spyOn(mockApi, "saveToPhotos");
+    render(<ExportStep />);
+    expect(screen.getByRole("button", { name: "Save to Photos" })).toHaveAttribute("aria-pressed", "true");
+    click("Export 11 frames");
+    await waitFor(() => expect(save).toHaveBeenCalledWith(["/docs/Exports/a.jpg"]));
+    ua.mockRestore();
+  });
+
+  it("on iPad with Save to Photos off: nothing goes to Photos; elsewhere no toggle", async () => {
+    render(<ExportStep />);
+    expect(screen.queryByRole("button", { name: "Save to Photos" })).toBeNull();
+    cleanup();
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
+    vi.spyOn(mockApi, "exportFrames").mockResolvedValue({ dest_dir: "/docs/Exports", files: ["a.jpg"], canceled: false });
+    const save = vi.spyOn(mockApi, "saveToPhotos");
+    render(<ExportStep />);
+    click("Save to Photos");
+    expect(screen.getByRole("button", { name: "Save to Photos" })).toHaveAttribute("aria-pressed", "false");
+    click("Export 11 frames");
+    await waitFor(() => expect(screen.getByText("Exported 1 files")).toBeInTheDocument());
+    expect(save).not.toHaveBeenCalled();
   });
 });
