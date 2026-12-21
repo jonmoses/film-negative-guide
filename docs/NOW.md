@@ -5,7 +5,7 @@
 |---|---|---|---|
 
 ## Waiting to deploy
-- Invertr on the App Store: enroll the owner's personal Apple Developer account, then `scripts/appstore/build-mac.sh` and `build-ipad.sh` and upload (appstore/metadata/README.md).
+- Invertr 1.0 (build 0.1.2) for iPad and Mac, with the Full-Size Exports unlock, submitted to App Review 2026-12-20; both set to release automatically once approved.
 
 ## Next
 - Try Invertr on a real iPad: Files and Photos import, export, Save to Photos.

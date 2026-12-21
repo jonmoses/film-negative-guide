@@ -8,7 +8,7 @@
 | Content rights | Does not contain third-party content |
 | Copyright | 2026 Jonathan Patrick Moses |
 | Price | Free, with one in-app purchase (`iap.md`) |
-| Availability | All countries and regions |
+| Availability | All countries and regions except China mainland (it needs a Security Assessment and an AIGC declaration) |
 | Export compliance | No non-exempt encryption (already declared in both builds) |
 | Privacy policy URL | https://invertr.salt-city-software.workers.dev/privacy |
 | Support URL | https://invertr.salt-city-software.workers.dev/support |
