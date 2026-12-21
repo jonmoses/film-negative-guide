@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Film Negative Guide (FNG)</title>
+<title>Invertr (formerly Film Negative Guide, FNG)</title>
 <style>
 :root{--bg:#fff;--fg:#1b1b1b;--muted:#6b6b6b;--line:#d9d9d9;--accent:#1f7a4d;--code:#f4f4f4}
 @media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#e8e8e8;--muted:#9a9a9a;--line:#333;--accent:#5fc08c;--code:#1d1d1d}}
@@ -23,12 +23,12 @@ a{color:var(--accent)}
 </head>
 <body>
 <main>
-<h1>Film Negative Guide (FNG)</h1>
+<h1>Invertr (formerly Film Negative Guide, FNG)</h1>
 <p class="meta">What this project is. Rewritten by ship; never appended.</p>
 
 <section id="purpose">
 <h2>Purpose</h2>
-<p>Film Negative Guide is a desktop app that turns scans of film negatives into finished pictures. It is for people who scan film at home with a camera and macro lens or a film scanner. It imports camera RAW, TIFF, JPEG and PNG scans by the roll, finds each frame, converts it with per-channel histogram levels, and exports. It is meant to become a commercial product; this first build runs on macOS.</p>
+<p>Invertr (formerly Film Negative Guide) is an app that turns scans of film negatives into finished pictures. It is for people who scan film at home with a camera and macro lens or a film scanner. It imports camera RAW, TIFF, JPEG and PNG scans by the roll, finds each frame, converts it with per-channel histogram levels, and exports. It runs on macOS and Windows, and on iPad. It is sold on the Mac App Store and the iPad App Store under the owner's personal Apple Developer account as one universal purchase: free to use, with exports capped at 1600 pixels on the long edge until a one-time $19.99 unlock (<code>com.filmnegativeguide.fng.unlock</code>). <code>scripts/appstore/</code> builds the packages; <code>appstore/metadata/</code> holds the listing text and the release steps.</p>
 </section>
 
 <section id="architecture">
@@ -38,46 +38,43 @@ a{color:var(--accent)}
 flowchart LR
   subgraph UI["app/src (React)"]
     S["screens: Library, Import,&lt;br/&gt;FrameStep, ColorStep, ExportStep"]
-    K["ui/ kit + store.ts"]
+    K["ui/ kit, store.ts,&lt;br/&gt;lib/fit.ts (iPad scale-to-fit)"]
     A["api/types.ts Api&lt;br/&gt;tauri.ts, mock.ts"]
   end
   subgraph T["app/src-tauri (fng-app)"]
     C["commands.rs"]
-    P["pipeline.rs&lt;br/&gt;import, resume, export, progress"]
-    V["view.rs&lt;br/&gt;render_view, probe, thumbnails"]
-    ST["state.rs&lt;br/&gt;caches, cancel and running flags"]
+    P["pipeline.rs&lt;br/&gt;import, export, .staging cleanup"]
+    V["view.rs&lt;br/&gt;renders, thumbnails, probes"]
+    STO["store.rs&lt;br/&gt;unlock, 1600 px export cap"]
+    BM["bookmarks.rs&lt;br/&gt;macOS security-scoped folders"]
   end
-  subgraph E["crates/fng-engine"]
-    D["decode.rs + raw_shim.cpp&lt;br/&gt;RAW_GATE, half-size decode, scan_info"]
-    AN["analyze.rs&lt;br/&gt;levels with trims, clip_shares"]
-    CV["convert.rs&lt;br/&gt;exposure, render, probe"]
-    W["warp.rs, frame.rs&lt;br/&gt;detect, straighten, crop"]
-  end
-  L["crates/fng-library&lt;br/&gt;import_with, roll summaries"]
-  CLI["fng-cli"]
-  DISK[("~/Pictures/Film Negative Guide")]
+  IOS["plugins/fng-ios (Swift)&lt;br/&gt;Files and Photos pickers, Save to Photos"]
+  FS["crates/fng-store (Swift)&lt;br/&gt;StoreKit 2"]
+  E["crates/fng-engine&lt;br/&gt;vendored LibRaw on Apple"]
+  L["crates/fng-library&lt;br/&gt;platform roots, roll.json"]
+  DISK[("library root:&lt;br/&gt;Pictures/Invertr or iPad Documents")]
   S --&gt;|1| K --&gt; A --&gt;|2| C
-  C --&gt;|3| P --&gt; D
-  C --&gt;|4| V --&gt; CV
+  A --&gt;|3| IOS
+  C --&gt;|4| P --&gt; E
+  C --&gt; V --&gt; E
+  C --&gt;|5| STO --&gt; FS
+  C --&gt;|6| BM
   P --&gt; L --&gt; DISK
-  V --&gt; W
-  P --&gt; AN
-  P --&gt;|5| ST
-  V --&gt; ST
-  CLI --&gt; D
 </pre>
-<figcaption>Figure 1. (1) Screens are built from the shared kit and call only the <code>Api</code> interface. (2) <code>tauri.ts</code> turns each method into one command of the same snake_case name; progress comes back as <code>import-progress</code> and <code>export-progress</code> events. (3) The import pipeline decodes each RAW at half size, one LibRaw call at a time through <code>RAW_GATE</code>, and saves each frame into <code>roll.json</code> as it finishes. (4) <code>view.rs</code> renders regions, thumbnails and pixel probes from the cached proxy frame, or from one cached full-resolution frame for 100% views. (5) State holds the caches, the cancel flags and a running flag per job, so a second import or export is refused.</figcaption>
+<figcaption>Figure 1. (1) Screens are built from the shared kit and call only the <code>Api</code> interface; on iPad the whole desktop layout is scaled to fit. (2) <code>tauri.ts</code> turns each method into one command of the same snake_case name; progress comes back as <code>import-progress</code> and <code>export-progress</code> events. (3) On iPad, the Files and Photos pickers copy picked scans into <code>&lt;library root&gt;/.staging/&lt;id&gt;/</code> and return those paths; Save to Photos adds exported files to the photo library. (4) The import pipeline decodes each RAW at half size, one LibRaw call at a time, saves each frame into <code>roll.json</code>, then removes the staging folder it read from. (5) <code>store.rs</code> asks StoreKit whether the unlock is owned and caps the export's long edge at 1600 pixels when it is not. (6) On the Mac App Store build, the library folder and recent export folders are kept as security-scoped bookmarks and reopened at launch.</figcaption>
 </figure>
 </section>
 
 <section id="components">
 <h2>Components</h2>
 <table><tr><th>Component</th><th>Responsibility</th><th>Depends on</th></tr>
-<tr><td><code>fng-engine</code></td><td>Shared types; RAW decode at full or half size behind a one-at-a-time gate; scan details; frame detection; warp with straighten and flips; levels with per-channel trims; exposure; positive, negative and clipping renders; export encoding and naming</td><td>LibRaw (system), <code>image</code>, <code>rayon</code></td></tr>
+<tr><td><code>fng-engine</code></td><td>Shared types; RAW decode at full or half size behind a one-at-a-time gate; scan details; frame detection; warp with straighten and flips; levels with per-channel trims; exposure; positive, negative and clipping renders; export encoding and naming</td><td>LibRaw (vendored 0.22.2 on Apple platforms, vcpkg on Windows), <code>image</code>, <code>rayon</code></td></tr>
 <tr><td><code>fng-library</code></td><td>Config file; roll and frame records; <code>roll.json</code> storage; copying originals with progress; roll summaries with counts and sizes</td><td><code>fng-engine</code> (types only)</td></tr>
 <tr><td><code>fng-orient</code></td><td>Judges which way up a picture is with a bundled orientation model, turned four ways; acts only when confident</td><td>none (hand-written network in plain Rust)</td></tr>
 <tr><td><code>fng-lr</code>, <code>lightroom/</code></td><td>Lightroom Classic plug-in that converts in place on the raw: the helper measures Lightroom's preview and prints channel curves and a crop, the Lua plug-in applies them</td><td><code>fng-engine</code> without LibRaw</td></tr>
 <tr><td><code>.github/workflows/ci.yml</code></td><td>Tests on macOS and Windows; builds the Windows installer and the Windows Lightroom helper</td><td>GitHub Actions, vcpkg</td></tr>
+<tr><td><code>fng-store</code></td><td>The unlock: one non-consumable in-app purchase over StoreKit 2; always unlocked off Apple platforms</td><td>StoreKit (Apple platforms only)</td></tr>
+<tr><td><code>scripts/appstore/</code>, <code>appstore/metadata/</code></td><td>Mac App Store package (<code>build-mac.sh</code>), iPad package (<code>build-ipad.sh</code>), listing text, privacy answers, review notes and release steps</td><td>Xcode, the owner's Apple Developer account (from the environment)</td></tr>
 <tr><td><code>fng-cli</code></td><td><code>fng</code> binary for sample runs</td><td><code>fng-engine</code></td></tr>
 <tr><td><code>fng-app</code> <code>pipeline.rs</code></td><td>Import, resume of pending frames, export; progress, time remaining, cancel</td><td>engine, library, state</td></tr>
 <tr><td><code>fng-app</code> <code>view.rs</code></td><td>Region renders from proxy or full resolution, thumbnails, pixel probe, frame size, export estimate</td><td>engine, state</td></tr>
@@ -88,7 +85,7 @@ flowchart LR
 
 <section id="talk">
 <h2>How the pieces talk</h2>
-<p>Screens call only the <code>Api</code> interface in <code>app/src/api/types.ts</code>; <code>tauri.ts</code> turns each method into one Tauri command of the same name in snake_case, and <code>mock.ts</code> stands in for it in tests. Commands run on blocking threads. An import copies the originals, then four workers process frames: read the scan details, decode at half size (LibRaw calls are serialized by <code>RAW_GATE</code>, because LibRaw already uses every core), build the 1600-pixel proxy, find the frame, analyze it, and save that frame into <code>roll.json</code> under the roll lock; each stage emits a progress event carrying the fraction done and the time remaining. A cancel stops new frames from starting; frames left over stay pending (width 0) and can be resumed. Views are rendered in Rust and sent as JPEG bytes: fit views from the cached proxy frame, 100% views from one cached full-resolution frame, both through the same conversion as export. Export decodes at full size one frame at a time. A frame's effective color settings are the roll's settings plus the frame's offsets, including exposure and the per-channel black and white point trims. Undo history lives in the window's store and replays through the same setters.</p>
+<p>Screens call only the <code>Api</code> interface in <code>app/src/api/types.ts</code>; <code>tauri.ts</code> turns each method into one Tauri command of the same name in snake_case, and <code>mock.ts</code> stands in for it in tests. Commands run on blocking threads. An import copies the originals, then four workers process frames: read the scan details, decode at half size (LibRaw calls are serialized by <code>RAW_GATE</code>, because LibRaw already uses every core), build the 1600-pixel proxy, find the frame, analyze it, and save that frame into <code>roll.json</code> under the roll lock; each stage emits a progress event carrying the fraction done and the time remaining. A cancel stops new frames from starting; frames left over stay pending (width 0) and can be resumed. Views are rendered in Rust and sent as JPEG bytes: fit views from the cached proxy frame, 100% views from one cached full-resolution frame, both through the same conversion as export. Export decodes at full size one frame at a time. A frame's effective color settings are the roll's settings plus the frame's offsets, including exposure and the per-channel black and white point trims. Undo history lives in the window's store and replays through the same setters. On Apple platforms the unlock is read from StoreKit's signed entitlements, so it works offline; <code>export_frames</code> and <code>estimate_export</code> pass the preset through <code>capped_preset</code> first. On iPad, imports arrive through the <code>fng-ios</code> plugin's staging folder and exports default to <code>&lt;Documents&gt;/Exports/&lt;roll&gt;</code>, visible in the Files app; the iPad has no folder choosers. On the sandboxed Mac build, <code>state::launch</code> reopens the saved bookmarks before the library opens and clears any leftover staging.</p>
 </section>
 
 <section id="pointers">

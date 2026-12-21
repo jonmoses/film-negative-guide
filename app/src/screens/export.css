@@ -38,3 +38,5 @@
 .xs-prog { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
 .xs-done { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 .xs-run .cta { padding-top: 8px; padding-bottom: 8px; }
+.xs-unlock { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
+.ex .xs-cap { color: var(--red); }

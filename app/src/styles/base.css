@@ -1,6 +1,7 @@
 /* Base styles and the classes of the ui/ kit. Values follow option C of docs/design/darkroom-timer.html. */
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
+html { background: var(--bg); }
 body {
   background: var(--bg);
   color: var(--ink);
@@ -64,11 +65,11 @@ button.primary:disabled, .cta:disabled { opacity: .4; cursor: default; }
 
 /* More menu */
 .menu-wrap { position: relative; display: inline-flex; }
-.menu-btn { position: relative; }
+.menu-btn { position: relative; min-height: 28px; min-width: 28px; touch-action: none; }
 .menu-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
 .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 236px; background: #1a1a1a; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 34px rgba(0, 0, 0, .6); padding: 5px; font-size: 13px; }
 .menu.left { right: auto; left: 0; }
-.menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-radius: 5px; padding: 5px 10px; color: var(--ink); font: 400 13px var(--font-sans); text-align: left; cursor: pointer; }
+.menu button { display: flex; align-items: center; min-height: 28px; gap: 8px; width: 100%; background: none; border: 0; border-radius: 5px; padding: 5px 10px; color: var(--ink); font: 400 13px var(--font-sans); text-align: left; cursor: pointer; }
 .menu button .chk { width: 12px; flex: none; color: var(--red); }
 .menu button .lbl { flex: 1; }
 .menu button kbd { margin: 0; font-size: 11px; }
@@ -115,7 +116,7 @@ section:not(.closed) > .hd .hd-tog .chev { transform: rotate(90deg); }
 .trk::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; height: 2px; background: #333; pointer-events: none; }
 .trk .tick { position: absolute; top: 5px; height: 8px; width: 1px; background: #333; pointer-events: none; }
 .trk .fill { position: absolute; top: 8px; height: 2px; background: var(--sld-accent, var(--red)); pointer-events: none; }
-.trk input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0; background: transparent; cursor: pointer; position: relative; }
+.trk input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: -5px 0; touch-action: none; background: transparent; cursor: pointer; position: relative; }
 .trk input[type="range"]:focus-visible { outline: 1px solid var(--sld-accent, var(--red)); outline-offset: 0; border-radius: 2px; }
 .trk input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: transparent; }
 .trk input[type="range"]::-moz-range-track { height: 2px; background: transparent; }
@@ -167,6 +168,7 @@ section:not(.closed) > .hd .hd-tog .chev { transform: rotate(90deg); }
 .app-screen { flex: 1; min-height: 0; position: relative; }
 .error, .library-problem { color: var(--amber); }
 .empty { color: var(--dim); }
+.titlebar-mark { width: 16px; height: 16px; margin-right: 6px; flex: none; }
 
 /* Numbers line up in columns without a second typeface. */
 :root { font-variant-numeric: tabular-nums; }

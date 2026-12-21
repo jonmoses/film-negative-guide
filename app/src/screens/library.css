@@ -10,6 +10,8 @@
 .lib-note p { margin: 0; flex: 1; }
 .lib-body { position: relative; z-index: 2; flex: 1; overflow: auto; }
 .lib-body > .empty { padding: 18px; margin: 0; }
+.lib-body > .empty > .empty-mark { display: block; width: 96px; height: 96px; margin-bottom: 13px; }
+.lib-body > .empty > p { margin: 0; }
 .lib-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 26px; padding: 22px 22px; align-content: start; }
 .lib-card { cursor: pointer; display: block; align-self: start; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
 .lib-card:hover { transform: translateY(-4px); }

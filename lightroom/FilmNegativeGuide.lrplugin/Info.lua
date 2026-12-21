@@ -1,4 +1,4 @@
---[[ Film Negative Guide for Lightroom Classic.
+--[[ Invertr for Lightroom Classic.
 Converts selected negative scans in place: per-channel inverted tone curves and a crop on the
 photo's own develop settings. No new file is made; Lightroom's History can undo it. ]]
 
@@ -6,7 +6,7 @@ return {
 	LrSdkVersion = 6.0,
 	LrSdkMinimumVersion = 6.0,
 	LrToolkitIdentifier = "com.filmnegativeguide.fng.lightroom",
-	LrPluginName = "Film Negative Guide",
+	LrPluginName = "Invertr",
 
 	LrMetadataProvider = "FngMetadata.lua",
 

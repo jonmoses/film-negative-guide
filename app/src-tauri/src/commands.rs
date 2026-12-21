@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::pipeline::{self, AdjustOverride, AnalysisView, ExportOutcome};
 use crate::state::{self, AppState};
+use crate::store::capped_preset;
 use crate::view::{self, ExportEstimate, Probe, ThumbKind, ViewRequest};
 
 /// Runs `f` on the blocking thread pool with the managed `AppState`.
@@ -164,6 +165,10 @@ pub async fn export_frames(
     roll_folder: bool,
 ) -> Result<ExportOutcome, String> {
     blocking(app, move |st, app| {
+        if let Some(dir) = &dest_dir {
+            state::remember_export_folder(st, dir);
+        }
+        let preset = capped_preset(&preset, fng_store::unlocked());
         pipeline::export_pipeline(st, &roll_id, &frame_ids, &preset, dest_dir, roll_folder, |p| {
             let _ = app.emit("export-progress", p);
         })
@@ -214,5 +219,8 @@ pub async fn estimate_export(
     frame_ids: Vec<String>,
     preset: ExportPreset,
 ) -> Result<ExportEstimate, String> {
-    blocking(app, move |st, _| view::estimate_export(st, &roll_id, &frame_ids, &preset)).await
+    blocking(app, move |st, _| {
+        view::estimate_export(st, &roll_id, &frame_ids, &capped_preset(&preset, fng_store::unlocked()))
+    })
+    .await
 }

@@ -1,6 +1,8 @@
+pub mod bookmarks;
 mod commands;
 pub mod pipeline;
 pub mod state;
+pub mod store;
 pub mod view;
 
 use fng_library::Settings;
@@ -9,10 +11,11 @@ use fng_library::Settings;
 pub fn run() {
     // Falls back to the default library folder when the saved one is not available; only a
     // default folder that cannot be created either stops the app.
-    let app_state = state::AppState::new(Settings::default_path()).expect("could not open the default library folder");
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
+    let app_state = state::launch(Settings::default_path()).expect("could not open the default library folder");
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_dialog::init());
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(fng_ios::init());
+    builder
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             commands::list_rolls,
@@ -42,6 +45,9 @@ pub fn run() {
             commands::get_thumbnail,
             commands::get_frame_size,
             commands::estimate_export,
+            store::get_unlock,
+            store::purchase_unlock,
+            store::restore_purchases,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -6,7 +6,8 @@ build = "build.rs"
 
 [features]
 default = ["raw"]
-# LibRaw decoding through the C++ shim. Off: RAW files return `EngineError::Unsupported`.
+# LibRaw decoding through the C++ shim. Apple targets compile the vendored LibRaw 0.22.2
+# (vendor/LibRaw, CDDL-1.0); Linux uses pkg-config, Windows vcpkg. Off: RAW files return `EngineError::Unsupported`.
 raw = []
 
 [dependencies]
@@ -17,7 +18,8 @@ rayon = "1"
 image = { version = "0.25", default-features = false, features = ["tiff", "jpeg", "png"] }
 
 [build-dependencies]
-cc = "1"
+cc = { version = "1", features = ["parallel"] }
+# pkg-config: Linux only; vcpkg: Windows only. Apple targets use vendor/LibRaw.
 pkg-config = "0.3"
 vcpkg = "0.2"
 

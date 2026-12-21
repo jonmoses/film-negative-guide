@@ -352,7 +352,7 @@ export default function FrameStep() {
   if (!roll) {
     return (
       <div className="fs">
-        <TopBar title="Film Negative Guide" step="frame" onStep={goTo} />
+        <TopBar title="Invertr" step="frame" onStep={goTo} />
       </div>
     );
   }

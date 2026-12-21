@@ -524,6 +524,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex",
 ]
 
@@ -1226,14 +1228,18 @@ dependencies = [
  "fng-engine",
  "fng-library",
  "fng-orient",
+ "fng-store",
  "image",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "rayon",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-fng-ios",
  "tauri-plugin-opener",
  "tempfile",
  "windows-sys 0.61.2",
@@ -1297,6 +1303,13 @@ version = "0.1.0"
 dependencies = [
  "fng-engine",
  "image",
+]
+
+[[package]]
+name = "fng-store"
+version = "0.1.0"
+dependencies = [
+ "swift-rs",
 ]
 
 [[package]]
@@ -2268,6 +2281,16 @@ checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jobserver"
+version = "0.1.36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
 ]
 
 [[package]]
@@ -4147,6 +4170,14 @@ dependencies = [
  "tauri-plugin-fs",
  "thiserror 2.0.21",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-fng-ios"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

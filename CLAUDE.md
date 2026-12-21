@@ -4,11 +4,13 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 
 ## Product
 - American spelling everywhere a user or developer reads: "Color", never "Colour".
-- Product name "Film Negative Guide"; bundle identifier `com.filmnegativeguide.fng`; default library root `<Pictures>/Film Negative Guide`.
+- Product name "Invertr" (formerly Film Negative Guide); bundle identifier `com.filmnegativeguide.fng`, unchanged on every platform, and so is the `com.filmnegativeguide.fng` config folder.
+- Default library root `<Pictures>/Invertr` on macOS and Windows, but `<Pictures>/Film Negative Guide` when that folder exists and `<Pictures>/Invertr` does not; on iOS `<Documents>/Invertr Library`. Default export root on iOS `<Documents>/Exports`.
 
 ## Library
 - Importing copies originals; no code path moves, renames or deletes a file outside the library root, and nothing inside `Originals/` is ever modified or deleted.
 - `roll.json` and `config.json` are written to a temporary file in the same folder and renamed into place.
+- On iPad, picked files land in `<library root>/.staging/<id>/`, the only place outside `Originals/` they go; a staging folder is removed after its import finishes or is canceled, and every leftover one at launch.
 - Exports never overwrite: an existing name gets `-2`, `-3`, and so on before the extension.
 
 ## Engine
@@ -38,11 +40,18 @@ docs/PROJECT.html says what the project is; docs/NOW.md says what is in flight; 
 - Adjustments are never typed: sliders (later curves) only; values are read-only readouts.
 - No label, hint or message names the conversion method (clipping, percentiles, histogram edges, trims, detection confidence). Labels follow Lightroom Classic, then Capture One. The Tuning section and its status-bar readouts show only in development builds (`lib/internals.ts`).
 - The "Contrast" slider is the stored `vividness`.
+- The icon source is `app/icon-source/invertr.svg` (the owner's design); `make-icons.sh` renders the Mac set (padded on a transparent canvas) and the iPad set (square, opaque, no alpha). Palette tokens follow its colors: `--ink #f6e9d6`, `--red #ff3018`, `--amber #ffae4e`.
+- On iPad the desktop layout is shown whole: below a 1180 by 760 viewport the root is scaled by `min(innerWidth / 1180, innerHeight / 760)`, never above 1.
 
 ## Platforms
 - macOS and Windows x64 are both first-class; a feature is not done until it works on both. CI (`.github/workflows/ci.yml`) tests both and builds the Windows installer.
 - Platform code is `cfg` (Rust) or `lib/platform.ts` (front end) and nothing else; prefer portable std APIs. New Rust dependencies must build with MSVC and `+crt-static` (pure Rust is safest).
-- LibRaw: pkg-config on macOS, vcpkg `x64-windows-static` on Windows, linked statically there; paths reach the shim as UTF-16 on Windows, so non-ASCII paths work.
+- iPadOS is an App Store platform beside the Mac App Store: one bundle identifier and one universal purchase, published under the owner's personal Apple Developer account. `scripts/appstore/build-mac.sh` and `build-ipad.sh` read the team, certificates and profiles from the environment; none is ever committed.
+- LibRaw 0.22.2 is vendored at `crates/fng-engine/vendor/LibRaw/` under its CDDL-1.0 license choice and compiled by `build.rs` on `target_vendor = "apple"` (macOS and iOS) with `USE_ZLIB` (SDK zlib), without LCMS, libjpeg or OpenMP; the vendored sources are never modified. Windows uses vcpkg `x64-windows-static`, linked statically; paths reach the shim as UTF-16 on Windows, so non-ASCII paths work.
+- Mac App Store entitlements are exactly app-sandbox, files.user-selected.read-write, assets.pictures.read-write and files.bookmarks.app-scope; no network. The Mac build is universal, macOS 13.0 or later.
+- The iPad build: device family 2, iPadOS 17.0 or later, landscape only with `UIRequiresFullScreen`, status bar hidden, `com.apple.developer.kernel.increased-memory-limit`, Files sharing on. `gen/apple/project.yml` is the source of these settings (xcodegen rewrites the plists and the entitlements from it).
+- Every pointer-driven control (Slider, CornerEditor, Viewer pan, Menu, RollDetails) uses pointer events with `setPointerCapture`, `touch-action: none` on its drag surface, and a hit area of at least 28 by 28 CSS pixels before scaling.
+- The free tier changes only export size: import, frames, color, previews and 100% views are never limited, and nothing is watermarked.
 - File and folder names made from user text go through `fng_engine::names::portable_name` (mirrored in `app/src/lib/rollFolder.ts`): no Windows-forbidden characters, device names or trailing dots, at most 100 characters. Name collisions are compared ignoring case.
 - The front end never assumes macOS: shortcut labels via `keyLabel`, handlers accept Cmd or Ctrl, paths shown via `joinPath`, the drawn title bar only on macOS, "Show in Finder" / "Show in Explorer" via `revealLabel`.
 - Tests never hard-code `/` roots, `/tmp` or Unix permissions; they use `tempfile` and `Path::join`.

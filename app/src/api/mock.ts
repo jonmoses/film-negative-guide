@@ -1,10 +1,11 @@
+import { isIPad } from "../lib/platform";
 import { rollFolderName } from "../lib/rollFolder";
 import type {
   Adjust, AnalysisView, Api, ExportPreset, Frame, Geometry, Id, ImportOutcome, ImportTarget, Progress, Roll, RollInfo, RollSummary,
-  ScanMeta, Settings, Stage, Tuning,
+  ScanMeta, Settings, Stage, Tuning, UnlockState,
 } from "./types";
 
-const LIBRARY_ROOT = "/Users/test/Pictures/Film Negative Guide";
+const LIBRARY_ROOT = "/Users/test/Pictures/Invertr";
 const TICK_MS = 20;
 
 const BUILTIN_PRESETS: ExportPreset[] = [
@@ -85,6 +86,9 @@ interface MockState {
   nextRoll: number;
   nextFrame: number;
   cancel: Record<Job, boolean>;
+  unlock: UnlockState;
+  /** Whether Restore purchase finds an earlier purchase. */
+  restorable: boolean;
 }
 
 let state: MockState;
@@ -133,7 +137,15 @@ export function resetMock(): void {
     nextRoll: 4,
     nextFrame: 62,
     cancel: { import: false, export: false },
+    unlock: { unlocked: true, price: null },
+    restorable: false,
   };
+}
+
+/** Tests and the browser preview set the purchase state with this; resetMock unlocks again. */
+export function setMockUnlock(unlock: UnlockState, restorable = false): void {
+  state.unlock = { ...unlock };
+  state.restorable = restorable;
 }
 resetMock();
 
@@ -313,8 +325,15 @@ export const mockApi: Api = {
     Object.assign(roll, checkInfo(info));
     return clone(roll);
   },
+  importSources() {
+    return isIPad() ? ["files", "photos"] : ["computer"];
+  },
   async pickImportPaths() {
     return [];
+  },
+  async saveToPhotos(paths) {
+    if (!isIPad()) throw new Error("Save to Photos is only on iPad.");
+    return paths.length;
   },
   async pickFolder() {
     return "/Users/me/Desktop/Scans";
@@ -536,5 +555,16 @@ export const mockApi: Api = {
     } finally {
       running.export = false;
     }
+  },
+  async getUnlock() {
+    return { ...state.unlock };
+  },
+  async purchaseUnlock() {
+    state.unlock = { ...state.unlock, unlocked: true };
+    return { ...state.unlock };
+  },
+  async restorePurchases() {
+    if (state.restorable) state.unlock = { ...state.unlock, unlocked: true };
+    return { ...state.unlock };
   },
 };

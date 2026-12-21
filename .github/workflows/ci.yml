@@ -183,9 +183,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install LibRaw
-        run: brew install libraw pkg-config
-
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -223,3 +220,8 @@ jobs:
 
       - name: LibRaw decode of a real RAW under a non-ASCII folder
         run: cargo test -p fng-engine raw_sample -- --ignored --nocapture
+
+      - name: Engine with vendored LibRaw for iOS
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo build -p fng-engine --features raw --target aarch64-apple-ios

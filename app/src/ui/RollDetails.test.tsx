@@ -99,9 +99,9 @@ describe("Roll details dialog", () => {
   it("a click on the backdrop cancels; a click inside does not", () => {
     render(<ColorStep />);
     const dialog = openDetails();
-    fireEvent.mouseDown(within(dialog).getByLabelText("Film stock"));
+    fireEvent.pointerDown(within(dialog).getByLabelText("Film stock"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    fireEvent.mouseDown(dialog.parentElement!);
+    fireEvent.pointerDown(dialog.parentElement!);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

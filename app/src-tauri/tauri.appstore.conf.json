@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "app"
+    ],
+    "macOS": {
+      "entitlements": "Entitlements.appstore.plist",
+      "minimumSystemVersion": "13.0",
+      "files": {
+        "embedded.provisionprofile": "$APPLE_PROVISIONING_PROFILE_MAC"
+      },
+      "infoPlist": "Info.appstore.plist"
+    }
+  }
+}

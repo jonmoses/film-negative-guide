@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../../api";
 import type { AdjustOverride, Id, Probe, ViewRequest } from "../../api";
+import { rootScale } from "../../lib/fit";
 import { latestOnly } from "../../lib/latest";
 import { PROXY_EDGE, clamp, keptCenter, scaleOf, toggleFit, visibleRect, zoomCenter, type Rect, type Vec, type Zoom } from "../../lib/zoom";
 import { useWheel, wheelZoom } from "../../ui";
@@ -159,8 +160,12 @@ export default function Viewer({
     const el = stageRef.current;
     if (!el) return;
     const measure = () => {
+      // The stage in layout pixels: client rects are scaled with the root.
       const r = el.getBoundingClientRect();
-      setStage((s) => (s.w === r.width && s.h === r.height ? s : { w: r.width, h: r.height }));
+      const k = rootScale();
+      const w = r.width / k;
+      const h = r.height / k;
+      setStage((s) => (s.w === w && s.h === h ? s : { w, h }));
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -248,7 +253,8 @@ export default function Viewer({
 
   const stageAt = (e: { clientX: number; clientY: number }): Vec => {
     const r = stageRef.current?.getBoundingClientRect();
-    return r ? [e.clientX - r.left, e.clientY - r.top] : [box.w / 2, box.h / 2];
+    const k = rootScale();
+    return r ? [(e.clientX - r.left) / k, (e.clientY - r.top) / k] : [box.w / 2, box.h / 2];
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -266,9 +272,11 @@ export default function Viewer({
     }
     const p = pan.current;
     if (p && p.id === e.pointerId && zoomed) {
+      // Pointer deltas are in screen pixels; the picture is laid out in layout pixels.
+      const k = rootScale();
       setCenter(keptCenter(box, size, scale, [
-        p.center[0] - (e.clientX - p.x) / (size[0] * scale),
-        p.center[1] - (e.clientY - p.y) / (size[1] * scale),
+        p.center[0] - (e.clientX - p.x) / k / (size[0] * scale),
+        p.center[1] - (e.clientY - p.y) / k / (size[1] * scale),
       ]));
       return;
     }
@@ -283,8 +291,8 @@ export default function Viewer({
     if (u < 0 || u > 1 || v < 0 || v > 1) return;
     const x = rect[0] + u * rect[2];
     const y = rect[1] + v * rect[3];
-    const left = e.clientX - r.left;
-    const top = e.clientY - r.top;
+    const left = (e.clientX - r.left) / rootScale();
+    const top = (e.clientY - r.top) / rootScale();
     api
       .probePixel(rollId, frameId, x, y, override)
       .then((p) => setProbe({ p, left, top }))

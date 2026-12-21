@@ -24,6 +24,10 @@ tauri-plugin-dialog = "2"
 fng-engine = { path = "../../crates/fng-engine" }
 fng-library = { path = "../../crates/fng-library" }
 fng-orient = { path = "../../crates/fng-orient" }
+fng-store = { path = "../../crates/fng-store" }
+# The iPad pickers and Save to Photos; a dependency everywhere so the capability resolves, but
+# initialized only on iOS.
+fng-ios = { package = "tauri-plugin-fng-ios", path = "plugins/fng-ios" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rayon = "1"
@@ -31,6 +35,10 @@ chrono = "0.4"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSURL", "NSData", "NSString", "NSError", "NSArray"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }

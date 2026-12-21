@@ -193,6 +193,16 @@ describe("Library", () => {
     expect(screen.getByRole("button", { name: "Change library folder…" })).toBeInTheDocument();
   });
 
+  it("on iPad: no way to change the library folder", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
+    vi.spyOn(mockApi, "getLibraryProblem").mockResolvedValue("Library folder /Volumes/Film is not available");
+    await renderLibrary();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Library folder /Volumes/Film is not available");
+    expect(screen.queryByRole("button", { name: "Change library folder…" })).toBeNull();
+    openMore();
+    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Change library folder…" })).toBeNull();
+  });
+
   it("shows no problem when the library folder is available", async () => {
     await renderLibrary();
     expect(screen.queryByText(/is not available/)).not.toBeInTheDocument();

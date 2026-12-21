@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-fng-ios"
+version = "0.1.0"
+edition = "2024"
+description = "Invertr on iPad: Files and Photos pickers into the library's staging folder, and Save to Photos"
+links = "tauri-plugin-fng-ios"
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+# `register_ios_plugin` needs the wry runtime.
+[target.'cfg(target_os = "ios")'.dependencies]
+tauri = { version = "2", default-features = false, features = ["wry"] }

@@ -13,7 +13,7 @@ use fng_engine::export::{encode, export_name, resize_long_edge, to_jpeg_bytes};
 use fng_engine::frame::detect_frame;
 use fng_engine::warp::{extract_frame, Interp};
 use fng_engine::{Adjust, ExportFormat, ExportPreset, FrameStatus, Geometry, Image16, Orientation};
-use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollInfo, RollSummary};
+use fng_library::{Frame, ImportResult, ImportTarget, Library, Roll, RollInfo, RollSummary, Settings};
 use fng_orient::decide;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -272,6 +272,40 @@ pub fn import_pipeline(
 /// `import_pipeline` on `threads` worker threads; tests use it to force one thread.
 #[doc(hidden)]
 pub fn import_pipeline_threads(
+    state: &AppState,
+    paths: &[PathBuf],
+    target: &ImportTarget,
+    threads: usize,
+    on_progress: impl Fn(Progress) + Sync,
+) -> Result<ImportResult, String> {
+    let staged = staging_folders(&state.library(), paths);
+    let result = import_frames(state, paths, target, threads, on_progress);
+    if result.is_ok() {
+        for dir in staged {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+    result
+}
+
+/// The `<root>/.staging/<id>/` folders `paths` were picked into, when every path is directly in
+/// one of them; otherwise none, and nothing is removed after the import.
+fn staging_folders(lib: &Library, paths: &[PathBuf]) -> Vec<PathBuf> {
+    let Ok(staging) = lib.staging_dir().canonicalize() else { return Vec::new() };
+    let mut folders = Vec::new();
+    for path in paths {
+        let Some(folder) = path.parent().and_then(|p| p.canonicalize().ok()) else { return Vec::new() };
+        if folder.parent() != Some(staging.as_path()) {
+            return Vec::new();
+        }
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders
+}
+
+fn import_frames(
     state: &AppState,
     paths: &[PathBuf],
     target: &ImportTarget,
@@ -619,6 +653,19 @@ pub fn roll_folder_name(name: &str) -> String {
     if name.trim().is_empty() { "Roll".to_string() } else { fng_library::sanitize(name) }
 }
 
+/// Where an export goes when no folder was chosen: `<export_root>/<roll folder name>` when the
+/// platform has an export root (iOS: `<Documents>/Exports`), otherwise the library's own folder.
+pub fn default_export_dest(
+    export_root: Option<PathBuf>,
+    roll_name: &str,
+    library_dir: impl FnOnce() -> Result<PathBuf, String>,
+) -> Result<PathBuf, String> {
+    match export_root {
+        Some(root) => Ok(root.join(roll_folder_name(roll_name))),
+        None => library_dir(),
+    }
+}
+
 /// `export_pipeline` on `threads` worker threads; tests use it to force one thread.
 #[doc(hidden)]
 pub fn export_pipeline_threads(
@@ -638,7 +685,7 @@ pub fn export_pipeline_threads(
     let dest = match dest_dir {
         Some(d) if roll_folder => d.join(roll_folder_name(&roll.name)),
         Some(d) => d,
-        None => lib.export_dir(roll_id, &preset.name).map_err(s)?,
+        None => default_export_dest(Settings::default_export_root(), &roll.name, || lib.export_dir(roll_id, &preset.name).map_err(s))?,
     };
     let ext = match preset.format {
         ExportFormat::Jpeg => "jpg",
@@ -751,5 +798,15 @@ mod tests {
         assert_eq!(unique_export_name(dir.path(), "A", "jpg", &reserved), "A-2.jpg");
         std::fs::write(dir.path().join("b.jpg"), b"x").unwrap();
         assert_eq!(unique_export_name(dir.path(), "b", "jpg", &HashSet::new()), "b-2.jpg");
+    }
+
+    #[test]
+    fn default_export_dest_uses_the_export_root_when_there_is_one() {
+        let lib = PathBuf::from("/lib/Rolls/r1/Exports/Web");
+        assert_eq!(
+            default_export_dest(Some(PathBuf::from("/docs/Exports")), "A/B", || Ok(lib.clone())).unwrap(),
+            PathBuf::from("/docs/Exports").join(roll_folder_name("A/B"))
+        );
+        assert_eq!(default_export_dest(None, "A/B", || Ok(lib.clone())).unwrap(), lib);
     }
 }

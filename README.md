@@ -1,10 +1,10 @@
-# Film Negative Guide
+# Invertr
 
-Film Negative Guide (FNG) is a desktop app for macOS and Windows that turns camera scans of color film negatives into finished positives. It imports RAW, TIFF, JPEG or PNG scans as a roll or as loose frames, finds each frame's corners on its own, converts the negatives to positives with roll-wide and per-frame adjustments, and exports them with presets.
+Invertr (formerly Film Negative Guide, FNG) is a desktop app for macOS and Windows that turns camera scans of color film negatives into finished positives. It imports RAW, TIFF, JPEG or PNG scans as a roll or as loose frames, finds each frame's corners on its own, converts the negatives to positives with roll-wide and per-frame adjustments, and exports them with presets.
 
 ## Prerequisites
 
-- macOS: `brew install libraw pkg-config`
+- macOS: Xcode command line tools; no Homebrew LibRaw. LibRaw 0.22.2 is vendored in `crates/fng-engine/vendor/LibRaw` and compiled with the engine on macOS and iOS (see its `NOTICE.md`).
 - Windows: see [Windows](#windows) below
 - Rust (stable, with Cargo)
 - Node
@@ -53,14 +53,40 @@ Build and test exactly as above (`cargo test --workspace`, `pnpm -C app test`, `
 
 ```powershell
 pnpm -C app tauri build --bundles nsis
-# target\release\bundle\nsis\Film Negative Guide_<version>_x64-setup.exe
+# target\release\bundle\nsis\Invertr_<version>_x64-setup.exe
 ```
 
 It installs per user (no administrator rights) and downloads the WebView2 runtime only if Windows lacks it. It is not signed, so SmartScreen warns on first run. CI uploads it as the artifact `film-negative-guide-windows-x64-setup`: `gh run download <run-id> -n film-negative-guide-windows-x64-setup`.
 
-On Windows the app keeps the native title bar, shortcuts use Ctrl where macOS uses Cmd, and "Show in Explorer" replaces "Show in Finder". Settings live in `%APPDATA%\com.filmnegativeguide.fng\config.json`; the library defaults to `<Pictures>\Film Negative Guide`.
+On Windows the app keeps the native title bar, shortcuts use Ctrl where macOS uses Cmd, and "Show in Explorer" replaces "Show in Finder". Settings live in `%APPDATA%\com.filmnegativeguide.fng\config.json`; the library defaults to `<Pictures>\Invertr` (or `<Pictures>\Film Negative Guide` when only that folder exists).
 
 CI also decodes one real RAW, a CC0 Fujifilm FinePix S5000 RAF from raw.pixls.us, under a non-ASCII folder (`FNG_RAW_SAMPLE=<file> cargo test -p fng-engine raw_sample -- --ignored`).
+
+## App Store
+
+Invertr is sold on the Mac App Store and the iPad App Store under the owner's personal Apple Developer account, as one universal purchase: free, with exports capped at 1600 pixels on the long edge until the $19.99 non-consumable `com.filmnegativeguide.fng.unlock`. Listing text, privacy answers, review notes and the one-time account steps are in `appstore/metadata/` (start with its `README.md`).
+
+```sh
+# Mac App Store package: dist-appstore/Invertr.pkg (universal-apple-darwin, sandboxed)
+APPLE_TEAM_ID=<team> APPLE_PROVISIONING_PROFILE_MAC=<path/to/profile.provisionprofile> scripts/appstore/build-mac.sh
+
+# iPad package: dist-appstore/Invertr.ipa (Xcode signs automatically with the team)
+APPLE_TEAM_ID=<team> scripts/appstore/build-ipad.sh
+
+# iPad simulator build, no signing needed
+pnpm -C app tauri ios build --target aarch64-sim --debug
+```
+
+Environment variables (none is committed; the scripts stop with a message when a required one is missing):
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `APPLE_TEAM_ID` | both | The Apple Developer team ID of the owner's personal account (required) |
+| `APPLE_PROVISIONING_PROFILE_MAC` | `build-mac.sh` | Path to the Mac App Store provisioning profile (required) |
+| `APPLE_SIGNING_IDENTITY_APP` | `build-mac.sh` | Signs the app; default `3rd Party Mac Developer Application` |
+| `APPLE_SIGNING_IDENTITY_INSTALLER` | `build-mac.sh` | Signs the pkg; default `3rd Party Mac Developer Installer` |
+
+`build-ipad.sh` passes `APPLE_TEAM_ID` to Tauri as `APPLE_DEVELOPMENT_TEAM`. Upload both packages with Transporter. The simulator build needs the iOS Simulator runtime that matches the installed Xcode's SDK (`xcodebuild -downloadPlatform iOS`).
 
 ## Speed
 
@@ -118,7 +144,7 @@ FNG_ORIENT_SCANS="<scan>:<scan>" FNG_ORIENT_OUT=<folder> cargo test --release -p
 ## Library layout
 
 ```
-<library_root>/                      default: <Pictures>/Film Negative Guide
+<library_root>/                      default: <Pictures>/Invertr (or <Pictures>/Film Negative Guide when only that exists)
   Rolls/<Roll Name>/roll.json
   Rolls/<Roll Name>/Originals/<copied files>
   Rolls/<Roll Name>/Exports/<Preset Name>/<exported files>

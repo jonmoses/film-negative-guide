@@ -28,7 +28,11 @@ describe("App", () => {
     const { container } = render(<App />);
     await screen.findByText("Gold 200 Test");
     const bar = container.querySelector(".titlebar") as HTMLElement;
-    expect(bar).toHaveTextContent("Film Negative Guide");
+    expect(bar).toHaveTextContent("Invertr");
+    const mark = bar.querySelector("img") as HTMLImageElement;
+    expect(mark).not.toBeNull();
+    expect(mark).toHaveAttribute("alt", "");
+    expect(bar.firstElementChild).toBe(mark);
     expect(bar).toHaveAttribute("data-tauri-drag-region");
     expect(container.firstElementChild?.firstElementChild).toBe(bar);
   });

@@ -1,4 +1,4 @@
-//! Roll library, settings and import for Film Negative Guide.
+//! Roll library, settings and import for Invertr.
 
 pub mod model;
 pub mod settings;
