@@ -3,7 +3,7 @@
 ## Active
 | Spec or plan | Stage | Branch | Since |
 |---|---|---|---|
-| docs/plans/2026-12-20-app-store.md | executing | app-store | 2026-12-20 |
+| docs/plans/2026-12-20-app-store.md | review | app-store | 2026-12-20 |
 
 ## Waiting to deploy
 Nothing.
