@@ -4,6 +4,7 @@ import type { RollSummary } from "../api";
 import { useStore } from "../store";
 import { Menu, ProgressBar, RollDetails, Segmented, Thumb, labelLine, type MenuItem } from "../ui";
 import { formatBytes } from "../lib/format";
+import { isIPad } from "../lib/platform";
 import "./library.css";
 
 type View = "wall" | "list";
@@ -73,6 +74,7 @@ export default function Library() {
     setViewState(v);
   };
 
+  const ipad = isIPad();
   const change = async () => {
     const path = await api.pickFolder();
     if (path) setPending(path);
@@ -104,8 +106,8 @@ export default function Library() {
     sortItem("newest", "Newest first"),
     sortItem("oldest", "Oldest first"),
     sortItem("name", "By name"),
-    { kind: "separator" },
-    { label: "Change library folder…", onSelect: () => void change() },
+    // The iPad cannot pick a folder: it always uses its default library.
+    ...(ipad ? [] : [{ kind: "separator" } as MenuItem, { label: "Change library folder…", onSelect: () => void change() }]),
   ];
 
   return (
@@ -125,7 +127,7 @@ export default function Library() {
       {problem && (
         <div className="lib-note">
           <span className="library-problem" role="alert">{problem}</span>
-          <button type="button" className="tool" onClick={() => void change()}>Change library folder…</button>
+          {!ipad && <button type="button" className="tool" onClick={() => void change()}>Change library folder…</button>}
         </div>
       )}
       {pending && (

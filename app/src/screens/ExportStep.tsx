@@ -317,9 +317,12 @@ export default function ExportStep() {
                 <span className="mono">sRGB</span>
                 <span className="xs-k">Folder</span>
                 <span className="xs-folder">
-                  <span className="mono" title={destDir ?? undefined}>{destDir ?? joinPath("…", roll.name, "Exports", effective?.name ?? "")}</span>
-                  <ToolButton onClick={() => void pickFolder()}>Choose…</ToolButton>
-                  {destDir !== null && <ToolButton onClick={() => setDestDir(null)}>Default</ToolButton>}
+                  {/* The iPad cannot pick a folder: exports go to <Documents>/Exports/<roll>. */}
+                  <span className="mono" title={destDir ?? undefined}>
+                    {destDir ?? (ipad ? joinPath("…", "Exports", rollFolderName(roll.name)) : joinPath("…", roll.name, "Exports", effective?.name ?? ""))}
+                  </span>
+                  {!ipad && <ToolButton onClick={() => void pickFolder()}>Choose…</ToolButton>}
+                  {!ipad && destDir !== null && <ToolButton onClick={() => setDestDir(null)}>Default</ToolButton>}
                 </span>
                 {destDir !== null && (
                   <>

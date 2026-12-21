@@ -331,6 +331,14 @@ describe("ExportStep", () => {
     expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Restore purchase" })).toBeNull();
   });
 
+  it("on iPad: no folder choice; the default folder is Exports/<roll>", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
+    render(<ExportStep />);
+    expect(screen.queryByRole("button", { name: "Choose…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Default" })).toBeNull();
+    expect(screen.getByText("…/Exports/Gold 200 Test")).toBeInTheDocument();
+  });
+
   it("on iPad: Save to Photos is on by default and saves the exported files", async () => {
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
     // The backend returns bare file names next to the folder they were written to.
