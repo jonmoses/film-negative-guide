@@ -37,6 +37,15 @@ describe("App", () => {
     expect(container.firstElementChild?.firstElementChild).toBe(bar);
   });
 
+  it("on iPad draws no title bar, though its web view reports a Mac", async () => {
+    setPlatform("macos");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)");
+    const { container } = render(<App />);
+    await screen.findByText("Gold 200 Test");
+    expect(container.querySelector(".titlebar")).toBeNull();
+    expect(container.firstElementChild?.firstElementChild).toHaveClass("app-screen");
+  });
+
   it("on Windows keeps the native title bar: no drawn bar and no space for traffic lights", async () => {
     setPlatform("windows");
     const { container } = render(<App />);

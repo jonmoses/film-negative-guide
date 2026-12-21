@@ -5,7 +5,7 @@ import Import from "./screens/Import";
 import FrameStep from "./screens/FrameStep";
 import ColorStep from "./screens/ColorStep";
 import ExportStep from "./screens/ExportStep";
-import { isMac } from "./lib/platform";
+import { isIPad, isMac } from "./lib/platform";
 
 function ScreenView({ screen }: { screen: Screen }) {
   if (screen === "library") return <Library />;
@@ -26,7 +26,7 @@ export function LightsOnApp() {
 
   return (
     <div className="app-root">
-      {isMac() && <div className="titlebar" data-tauri-drag-region><img className="titlebar-mark" src="/invertr-mark.png" alt="" width={16} height={16} />Invertr</div>}
+      {isMac() && !isIPad() && <div className="titlebar" data-tauri-drag-region><img className="titlebar-mark" src="/invertr-mark.png" alt="" width={16} height={16} />Invertr</div>}
       <div className="app-screen">
         <ScreenView screen={screen} />
       </div>
