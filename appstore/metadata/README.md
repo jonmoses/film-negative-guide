@@ -13,6 +13,10 @@ Invertr is published under the owner's personal Apple Developer account. Nothing
 | `description.txt` | Description | 1,200 characters (our own limit) |
 | `privacy.md` | App Privacy | Data Not Collected |
 | `review-notes.md` | App Review Information, Notes | |
+| `iap.md` | In-App Purchase fields | |
+| `app-information.md` | Categories, age rating, copyright, URLs | |
+
+`appstore/site/` holds the privacy policy and support pages to publish; `appstore/screenshots/mac/` holds the Mac screenshots (2880 by 1800).
 
 Check the limits with `wc -m appstore/metadata/*.txt`.
 
