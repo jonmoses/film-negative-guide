@@ -10,6 +10,8 @@ use fng_engine::{builtin_presets, ExportPreset, Geometry, Image16, Tuning};
 use fng_library::{Library, Settings};
 use fng_orient::{Orienter, Verdict};
 
+use crate::bookmarks::{save_bookmark, start_saved_bookmarks};
+
 /// Judges which way up an 8-bit RGB picture (`rgb`, `width`, `height`) is. The app uses the
 /// model (`model_judge`); tests put in a stub so they never load it.
 pub type Judge = fn(&[u8], u32, u32) -> Result<Verdict, String>;
@@ -174,7 +176,9 @@ pub fn set_library_root(state: &AppState, path: PathBuf) -> Result<Settings, Str
     let library = Library::open(&path).map_err(|e| e.to_string())?;
     {
         let mut s = lock(&state.settings);
-        s.library_root = path;
+        s.library_root = path.clone();
+        // A folder that cannot be bookmarked still opens now; only a relaunch in the sandbox loses it.
+        let _ = save_bookmark(&mut s, &path);
         save(state, &s)?;
     }
     *lock(&state.library) = library;
@@ -183,6 +187,30 @@ pub fn set_library_root(state: &AppState, path: PathBuf) -> Result<Settings, Str
     *lock(&state.full) = None;
     lock(&state.thumbs).clear();
     Ok(get_settings(state))
+}
+
+/// Saves a security-scoped bookmark for a chosen export folder, so it stays reachable after a
+/// relaunch in the sandbox. Best effort: the export does not depend on it.
+pub fn remember_export_folder(state: &AppState, dir: &Path) {
+    let mut s = lock(&state.settings);
+    if save_bookmark(&mut s, dir).is_ok() {
+        let _ = save(state, &s);
+    }
+}
+
+/// Opens the app's state at launch: starts access to every saved bookmark before the library is
+/// opened (in the sandbox the library folder is reachable only then), then removes the library's
+/// `.staging` folder left by an earlier run.
+pub fn launch(settings_path: PathBuf) -> Result<AppState, String> {
+    let mut settings = Settings::load_from(&settings_path);
+    let before = settings.bookmarks.clone();
+    start_saved_bookmarks(&mut settings);
+    if settings.bookmarks != before {
+        let _ = settings.save_to(&settings_path);
+    }
+    let state = AppState::new(settings_path)?;
+    let _ = state.library().clear_staging();
+    Ok(state)
 }
 
 pub fn save_export_preset(state: &AppState, preset: ExportPreset) -> Result<Settings, String> {

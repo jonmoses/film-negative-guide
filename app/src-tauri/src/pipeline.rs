@@ -278,6 +278,40 @@ pub fn import_pipeline_threads(
     threads: usize,
     on_progress: impl Fn(Progress) + Sync,
 ) -> Result<ImportResult, String> {
+    let staged = staging_folders(&state.library(), paths);
+    let result = import_frames(state, paths, target, threads, on_progress);
+    if result.is_ok() {
+        for dir in staged {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+    result
+}
+
+/// The `<root>/.staging/<id>/` folders `paths` were picked into, when every path is directly in
+/// one of them; otherwise none, and nothing is removed after the import.
+fn staging_folders(lib: &Library, paths: &[PathBuf]) -> Vec<PathBuf> {
+    let Ok(staging) = lib.staging_dir().canonicalize() else { return Vec::new() };
+    let mut folders = Vec::new();
+    for path in paths {
+        let Some(folder) = path.parent().and_then(|p| p.canonicalize().ok()) else { return Vec::new() };
+        if folder.parent() != Some(staging.as_path()) {
+            return Vec::new();
+        }
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders
+}
+
+fn import_frames(
+    state: &AppState,
+    paths: &[PathBuf],
+    target: &ImportTarget,
+    threads: usize,
+    on_progress: impl Fn(Progress) + Sync,
+) -> Result<ImportResult, String> {
     let _running = start_job(&state.import_running, IMPORT_BUSY)?;
     state.cancel_import.store(false, Ordering::SeqCst);
     let lib = state.library();
