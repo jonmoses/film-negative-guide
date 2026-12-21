@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import FngIosPlugin
+@testable import tauri_plugin_fng_ios
 
 final class StagingTests: XCTestCase {
   private var source: URL!

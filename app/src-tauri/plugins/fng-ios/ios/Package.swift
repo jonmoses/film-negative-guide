@@ -10,20 +10,22 @@ let package = Package(
     .iOS(.v17)
   ],
   products: [
-    .library(name: "tauri-plugin-fng-ios", type: .static, targets: ["FngIosPlugin"])
+    .library(name: "tauri-plugin-fng-ios", type: .static, targets: ["tauri-plugin-fng-ios"])
   ],
   dependencies: [
     .package(name: "Tauri", path: "../.tauri/tauri-api")
   ],
   targets: [
+    // Named after the crate, like Tauri's own plugins: on Xcode 27 swift-rs re-exports the
+    // @_cdecl init only from the object file named after the package.
     .target(
-      name: "FngIosPlugin",
+      name: "tauri-plugin-fng-ios",
       dependencies: [.byName(name: "Tauri")],
       path: "Sources"
     ),
     .testTarget(
       name: "FngIosPluginTests",
-      dependencies: ["FngIosPlugin"],
+      dependencies: ["tauri-plugin-fng-ios"],
       path: "Tests/FngIosPluginTests"
     ),
   ]
