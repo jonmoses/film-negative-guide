@@ -14,4 +14,4 @@
 | Support URL | where `../site/support.html` is published |
 | Sign-in for review | None needed; the app has no account |
 
-Screenshots are in `../screenshots`: `mac/` at 2880 by 1800 from a release build, `ipad/` at 2752 by 2064 from the iPad Pro 13-inch simulator.
+Screenshots are in `../screenshots`: `mac/` at 2880 by 1800 from a release build, `ipad/` at 2752 by 2064 from the iPad Pro 13-inch simulator. Five each: before and after, Color and Frame all show frame 5 of the Slab roll (the only photo shown large, at the owner's request); Export and Library show thumbnails only.
