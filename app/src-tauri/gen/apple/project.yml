@@ -62,8 +62,8 @@ targets:
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
-        CFBundleShortVersionString: 0.1.0
-        CFBundleVersion: "0.1.0"
+        CFBundleShortVersionString: 0.1.2
+        CFBundleVersion: "0.1.2"
     entitlements:
       path: ../../Entitlements.ios.plist
       properties:
