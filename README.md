@@ -88,6 +88,16 @@ Environment variables (none is committed; the scripts stop with a message when a
 
 `build-ipad.sh` passes `APPLE_TEAM_ID` to Tauri as `APPLE_DEVELOPMENT_TEAM`. Upload both packages with Transporter. The simulator build needs the iOS Simulator runtime that matches the installed Xcode's SDK (`xcodebuild -downloadPlatform iOS`).
 
+The iPad build needs Rust's `llvm-tools` component (`rustup component add llvm-tools`): on Xcode 27 the Swift plugins' entry points stay hidden without it and the link fails with undefined `init_plugin_*` symbols. The team is the owner's personal one, `3LVC33G4FB`; Xcode, signed in to that account, makes the distribution certificate and profile itself. To send a build to TestFlight, raise the build number in `app/src-tauri/tauri.conf.json` (`version`), run `build-ipad.sh`, then upload the archive with Xcode's account:
+
+```sh
+xcodebuild -exportArchive -archivePath app/src-tauri/gen/apple/build/fng-app_iOS.xcarchive \
+  -exportOptionsPlist <plist with method app-store-connect, destination upload, teamID 3LVC33G4FB> \
+  -exportPath /tmp/invertr-upload -allowProvisioningUpdates
+```
+
+App Store Connect: app "Invertr – Negative Converter" (id 6850012546, SKU `invertr`, iOS and macOS); TestFlight internal group "Owner" with automatic distribution.
+
 ## Speed
 
 Measured with the speed check above (test profile, unoptimized, on the owner's Mac):
