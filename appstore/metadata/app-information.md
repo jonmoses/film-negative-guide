@@ -14,4 +14,4 @@
 | Support URL | where `../site/support.html` is published |
 | Sign-in for review | None needed; the app has no account |
 
-Mac screenshots are in `../screenshots/mac` at 2880 by 1800, taken from a release build. iPad screenshots (13-inch, 2752 by 2064 landscape or 2064 by 2752 portrait) are still to be taken on an iPad or the simulator.
+Screenshots are in `../screenshots`: `mac/` at 2880 by 1800 from a release build, `ipad/` at 2752 by 2064 from the iPad Pro 13-inch simulator.

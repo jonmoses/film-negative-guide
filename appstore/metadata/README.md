@@ -16,7 +16,7 @@ Invertr is published under the owner's personal Apple Developer account. Nothing
 | `iap.md` | In-App Purchase fields | |
 | `app-information.md` | Categories, age rating, copyright, URLs | |
 
-`appstore/site/` holds the privacy policy and support pages to publish; `appstore/screenshots/mac/` holds the Mac screenshots (2880 by 1800).
+`appstore/site/` holds the privacy policy and support pages to publish; `appstore/screenshots/` holds the Mac (2880 by 1800) and iPad (2752 by 2064) screenshots.
 
 Check the limits with `wc -m appstore/metadata/*.txt`.
 
