@@ -2,21 +2,23 @@
 # Builds the sandboxed Mac App Store package of Invertr: dist-appstore/Invertr.pkg.
 # Nothing secret is stored in the repository; everything comes from the environment:
 #   APPLE_TEAM_ID                     your Apple Developer team (the owner's personal account)
-#   APPLE_SIGNING_IDENTITY            "Apple Distribution: <name> (<team>)", signs the app
-#   APPLE_SIGNING_IDENTITY_INSTALLER  "3rd Party Mac Developer Installer: <name> (<team>)", signs the pkg
 #   APPLE_PROVISIONING_PROFILE_MAC    path to the Mac App Store provisioning profile
+#   APPLE_SIGNING_IDENTITY_APP        optional, signs the app (default "3rd Party Mac Developer Application")
+#   APPLE_SIGNING_IDENTITY_INSTALLER  optional, signs the pkg (default "3rd Party Mac Developer Installer")
 set -euo pipefail
 
 if [ -z "${APPLE_TEAM_ID:-}" ]; then
   echo "Set APPLE_TEAM_ID (your Apple Developer team) before building for the App Store." >&2
   exit 1
 fi
-for name in APPLE_SIGNING_IDENTITY APPLE_SIGNING_IDENTITY_INSTALLER APPLE_PROVISIONING_PROFILE_MAC; do
-  if [ -z "${!name:-}" ]; then
-    echo "Set $name before building for the App Store." >&2
-    exit 1
-  fi
-done
+if [ -z "${APPLE_PROVISIONING_PROFILE_MAC:-}" ]; then
+  echo "Set APPLE_PROVISIONING_PROFILE_MAC before building for the App Store." >&2
+  exit 1
+fi
+APPLE_SIGNING_IDENTITY_APP="${APPLE_SIGNING_IDENTITY_APP:-3rd Party Mac Developer Application}"
+APPLE_SIGNING_IDENTITY_INSTALLER="${APPLE_SIGNING_IDENTITY_INSTALLER:-3rd Party Mac Developer Installer}"
+# tauri build signs the app with APPLE_SIGNING_IDENTITY.
+export APPLE_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY_APP"
 if [ ! -f "$APPLE_PROVISIONING_PROFILE_MAC" ]; then
   echo "APPLE_PROVISIONING_PROFILE_MAC does not name a file: $APPLE_PROVISIONING_PROFILE_MAC" >&2
   exit 1

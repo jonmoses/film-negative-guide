@@ -80,6 +80,17 @@ fn remember(bookmarks: &mut Bookmarks, root: &str, key: String, data: String) {
     }
 }
 
+/// Whether an existence check (`Path::try_exists`, made after access started) shows the item is
+/// really gone. A permission error is not "gone": in the sandbox an item can stay unreadable until
+/// its security-scoped access starts.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn is_gone(check: &std::io::Result<bool>) -> bool {
+    match check {
+        Ok(exists) => !exists,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use std::path::Path;
@@ -136,11 +147,17 @@ mod mac {
         }
         .ok()?;
         let path = url.path()?.to_string();
-        if !Path::new(&path).exists() {
-            return None;
-        }
+        // Access starts before the existence check: in the sandbox the item cannot be stat'ed
+        // until then.
         // SAFETY: plain Objective-C message on a valid file URL; access is kept for the app's life.
         let accessing = unsafe { url.startAccessingSecurityScopedResource() };
+        if super::is_gone(&Path::new(&path).try_exists()) {
+            if accessing {
+                // SAFETY: balances the start above on the same URL.
+                unsafe { url.stopAccessingSecurityScopedResource() };
+            }
+            return None;
+        }
         let refreshed = if stale.as_bool() { bookmark_of(&url).ok() } else { None };
         Some(Started { refreshed, accessing })
     }
@@ -149,6 +166,15 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bookmarks_only_a_missing_item_counts_as_gone() {
+        use std::io::{Error, ErrorKind};
+        assert!(!is_gone(&Ok(true)));
+        assert!(is_gone(&Ok(false)));
+        assert!(is_gone(&Err(Error::from(ErrorKind::NotFound))));
+        assert!(!is_gone(&Err(Error::from(ErrorKind::PermissionDenied))));
+    }
 
     #[test]
     fn bookmarks_keep_the_library_root_and_the_19_most_recent() {

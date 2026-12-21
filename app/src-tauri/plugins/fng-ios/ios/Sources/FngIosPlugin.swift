@@ -129,14 +129,23 @@ func preferredTypeIdentifier(_ identifiers: [String]) -> String? {
       }
       // A progress indicator stays up while the files download from iCloud and copy.
       picker.dismiss(animated: true) {
-        let progress = self.showProgress()
-        self.stagePhotos(results, into: staging) { paths, failure in
-          DispatchQueue.main.async {
-            progress.dismiss(animated: true) {
-              if let failure, paths.isEmpty {
-                invoke.reject(failure)
+        // Staging starts only once the progress overlay has finished presenting, so the overlay's
+        // dismiss below never lands while its presentation is still in progress (UIKit would
+        // ignore it and the invoke would never settle).
+        self.showProgress { progress in
+          self.stagePhotos(results, into: staging) { paths, failure in
+            DispatchQueue.main.async {
+              let settle = {
+                if let failure, paths.isEmpty {
+                  invoke.reject(failure)
+                } else {
+                  invoke.resolve(["paths": paths])
+                }
+              }
+              if let progress {
+                progress.dismiss(animated: true, completion: settle)
               } else {
-                invoke.resolve(["paths": paths])
+                settle()
               }
             }
           }
@@ -144,7 +153,13 @@ func preferredTypeIdentifier(_ identifiers: [String]) -> String? {
       }
     }
 
-    private func showProgress() -> UIViewController {
+    /// Presents the progress overlay and calls `presented` once its presentation has completed,
+    /// with the overlay, or with nil at once when there is no view controller to present it on.
+    private func showProgress(_ presented: @escaping (UIViewController?) -> Void) {
+      guard let host = manager.viewController else {
+        presented(nil)
+        return
+      }
       let controller = UIViewController()
       controller.modalPresentationStyle = .overFullScreen
       controller.modalTransitionStyle = .crossDissolve
@@ -158,8 +173,9 @@ func preferredTypeIdentifier(_ identifiers: [String]) -> String? {
         spinner.centerXAnchor.constraint(equalTo: controller.view.centerXAnchor),
         spinner.centerYAnchor.constraint(equalTo: controller.view.centerYAnchor),
       ])
-      manager.viewController?.present(controller, animated: true)
-      return controller
+      host.present(controller, animated: true) {
+        presented(controller)
+      }
     }
 
     /// Copies each result into `staging` in picking order; a result that fails is skipped.
@@ -199,7 +215,11 @@ func preferredTypeIdentifier(_ identifiers: [String]) -> String? {
                 source = url
               }
               lock.lock()
-              path = try? stageCopy(from: source, into: staging).path
+              do {
+                path = try stageCopy(from: source, into: staging).path
+              } catch {
+                message = error.localizedDescription
+              }
               lock.unlock()
               if source != url {
                 try? FileManager.default.removeItem(at: source.deletingLastPathComponent())
