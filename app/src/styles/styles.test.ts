@@ -35,9 +35,9 @@ describe("styles", () => {
     expect(files.filter((f) => /Fraunces|Plex Mono|monospace|serif;/i.test(f.text.replace(/sans-serif/g, ""))).map((f) => f.name)).toEqual([]);
   });
 
-  it("take the palette from the Invertr icon", () => {
+  it("take the palette from the Invertr icon, with the red turned down", () => {
     const tokens = files.find((f) => f.name === "styles/tokens.css")!.text;
-    expect(tokens).toContain("--red: #ff3018;");
+    expect(tokens).toContain("--red: #dc5a40;");
     expect(tokens).toContain("--amber: #ffae4e;");
     expect(tokens).toContain("--ink: #f6e9d6;");
   });
