@@ -23,12 +23,12 @@ a{color:var(--accent)}
 </head>
 <body>
 <main>
-<h1>Film Negative Guide (FNG)</h1>
+<h1>Invertr (formerly Film Negative Guide, FNG)</h1>
 <p class="meta">What this project is. Rewritten by ship; never appended.</p>
 
 <section id="purpose">
 <h2>Purpose</h2>
-<p>Film Negative Guide is a desktop app that turns scans of film negatives into finished pictures. It is for people who scan film at home with a camera and macro lens or a film scanner. It imports camera RAW, TIFF, JPEG and PNG scans by the roll, finds each frame, converts it with per-channel histogram levels, and exports. It is meant to become a commercial product; this first build runs on macOS.</p>
+<p>Invertr (formerly Film Negative Guide) is an app that turns scans of film negatives into finished pictures. It is for people who scan film at home with a camera and macro lens or a film scanner. It imports camera RAW, TIFF, JPEG and PNG scans by the roll, finds each frame, converts it with per-channel histogram levels, and exports. It runs on macOS and Windows, and on iPad. It is sold on the Mac App Store and the iPad App Store under the owner's personal Apple Developer account as one universal purchase: free to use, with exports capped at 1600 pixels on the long edge until a one-time $19.99 unlock (<code>com.filmnegativeguide.fng.unlock</code>). <code>scripts/appstore/</code> builds the packages; <code>appstore/metadata/</code> holds the listing text and the release steps.</p>
 </section>
 
 <section id="architecture">
@@ -73,11 +73,13 @@ flowchart LR
 <section id="components">
 <h2>Components</h2>
 <table><tr><th>Component</th><th>Responsibility</th><th>Depends on</th></tr>
-<tr><td><code>fng-engine</code></td><td>Shared types; RAW decode at full or half size behind a one-at-a-time gate; scan details; frame detection; warp with straighten and flips; levels with per-channel trims; exposure; positive, negative and clipping renders; export encoding and naming</td><td>LibRaw (system), <code>image</code>, <code>rayon</code></td></tr>
+<tr><td><code>fng-engine</code></td><td>Shared types; RAW decode at full or half size behind a one-at-a-time gate; scan details; frame detection; warp with straighten and flips; levels with per-channel trims; exposure; positive, negative and clipping renders; export encoding and naming</td><td>LibRaw (vendored 0.22.2 on Apple platforms, vcpkg on Windows), <code>image</code>, <code>rayon</code></td></tr>
 <tr><td><code>fng-library</code></td><td>Config file; roll and frame records; <code>roll.json</code> storage; copying originals with progress; roll summaries with counts and sizes</td><td><code>fng-engine</code> (types only)</td></tr>
 <tr><td><code>fng-orient</code></td><td>Judges which way up a picture is with a bundled orientation model, turned four ways; acts only when confident</td><td>none (hand-written network in plain Rust)</td></tr>
 <tr><td><code>fng-lr</code>, <code>lightroom/</code></td><td>Lightroom Classic plug-in that converts in place on the raw: the helper measures Lightroom's preview and prints channel curves and a crop, the Lua plug-in applies them</td><td><code>fng-engine</code> without LibRaw</td></tr>
 <tr><td><code>.github/workflows/ci.yml</code></td><td>Tests on macOS and Windows; builds the Windows installer and the Windows Lightroom helper</td><td>GitHub Actions, vcpkg</td></tr>
+<tr><td><code>fng-store</code></td><td>The unlock: one non-consumable in-app purchase over StoreKit 2; always unlocked off Apple platforms</td><td>StoreKit (Apple platforms only)</td></tr>
+<tr><td><code>scripts/appstore/</code>, <code>appstore/metadata/</code></td><td>Mac App Store package (<code>build-mac.sh</code>), iPad package (<code>build-ipad.sh</code>), listing text, privacy answers, review notes and release steps</td><td>Xcode, the owner's Apple Developer account (from the environment)</td></tr>
 <tr><td><code>fng-cli</code></td><td><code>fng</code> binary for sample runs</td><td><code>fng-engine</code></td></tr>
 <tr><td><code>fng-app</code> <code>pipeline.rs</code></td><td>Import, resume of pending frames, export; progress, time remaining, cancel</td><td>engine, library, state</td></tr>
 <tr><td><code>fng-app</code> <code>view.rs</code></td><td>Region renders from proxy or full resolution, thumbnails, pixel probe, frame size, export estimate</td><td>engine, state</td></tr>

@@ -62,6 +62,32 @@ On Windows the app keeps the native title bar, shortcuts use Ctrl where macOS us
 
 CI also decodes one real RAW, a CC0 Fujifilm FinePix S5000 RAF from raw.pixls.us, under a non-ASCII folder (`FNG_RAW_SAMPLE=<file> cargo test -p fng-engine raw_sample -- --ignored`).
 
+## App Store
+
+Invertr is sold on the Mac App Store and the iPad App Store under the owner's personal Apple Developer account, as one universal purchase: free, with exports capped at 1600 pixels on the long edge until the $19.99 non-consumable `com.filmnegativeguide.fng.unlock`. Listing text, privacy answers, review notes and the one-time account steps are in `appstore/metadata/` (start with its `README.md`).
+
+```sh
+# Mac App Store package: dist-appstore/Invertr.pkg (universal-apple-darwin, sandboxed)
+APPLE_TEAM_ID=<team> APPLE_PROVISIONING_PROFILE_MAC=<path/to/profile.provisionprofile> scripts/appstore/build-mac.sh
+
+# iPad package: dist-appstore/Invertr.ipa (Xcode signs automatically with the team)
+APPLE_TEAM_ID=<team> scripts/appstore/build-ipad.sh
+
+# iPad simulator build, no signing needed
+pnpm -C app tauri ios build --target aarch64-sim --debug
+```
+
+Environment variables (none is committed; the scripts stop with a message when a required one is missing):
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `APPLE_TEAM_ID` | both | The Apple Developer team ID of the owner's personal account (required) |
+| `APPLE_PROVISIONING_PROFILE_MAC` | `build-mac.sh` | Path to the Mac App Store provisioning profile (required) |
+| `APPLE_SIGNING_IDENTITY_APP` | `build-mac.sh` | Signs the app; default `3rd Party Mac Developer Application` |
+| `APPLE_SIGNING_IDENTITY_INSTALLER` | `build-mac.sh` | Signs the pkg; default `3rd Party Mac Developer Installer` |
+
+`build-ipad.sh` passes `APPLE_TEAM_ID` to Tauri as `APPLE_DEVELOPMENT_TEAM`. Upload both packages with Transporter. The simulator build needs the iOS Simulator runtime that matches the installed Xcode's SDK (`xcodebuild -downloadPlatform iOS`).
+
 ## Speed
 
 Measured with the speed check above (test profile, unoptimized, on the owner's Mac):
