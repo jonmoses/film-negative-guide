@@ -6,4 +6,4 @@ Color and black and white negatives both convert in a single step, with a clean,
 
 Works with RAW, DNG, TIFF and JPEG scans from 35mm, 120 and other formats. On iPad, import from Files or Photos and save results back to either.
 
-Free to try: import, adjust and preview every frame at full detail, and export at up to 1600 pixels on the long edge, with no watermark. One $19.99 purchase unlocks full-size exports on Mac and iPad. No subscription, no account.
+Free to try: import, adjust and preview every frame at full detail, and export at up to 1600 pixels on the long edge, with no watermark. One $19.99 purchase unlocks full-size exports on Mac and iPad.
