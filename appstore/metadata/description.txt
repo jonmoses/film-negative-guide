@@ -1,4 +1,4 @@
-Invertr turns the film negatives you scan yourself into finished positives. Shoot a roll with a camera and a light source, or bring files from a flatbed or film scanner, and Invertr does the rest.
+One-click film negative conversion that is easy to use. Import a roll of negatives you scanned yourself, with a camera or a film scanner, and Invertr turns every frame into a finished positive.
 
 Import a whole roll at once. Invertr finds each frame, crops it, and turns it the right way up, and marks any frame it is unsure about so you can check it.
 
