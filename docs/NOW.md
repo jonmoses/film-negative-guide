@@ -5,7 +5,8 @@
 |---|---|---|---|
 
 ## Waiting to deploy
-- Invertr 1.0 (build 0.1.2) for iPad and Mac, with the Full-Size Exports unlock, submitted to App Review 2026-12-20; both set to release automatically once approved.
+- Invertr iPad 1.0 is live; Mac 1.0 with the Full-Size Exports unlock is in App Review (submitted 2026-12-20).
+- Invertr iPad 1.0.1 (new one-click description and subtitle, build 1.0.1) is prepared in App Store Connect and waits to be submitted; Mac 1.0.1 follows once Mac 1.0 clears review, along with the unlock's new description.
 
 ## Next
 - Try Invertr on a real iPad: Files and Photos import, export, Save to Photos.
